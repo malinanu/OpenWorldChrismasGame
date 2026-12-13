@@ -2,6 +2,7 @@ import { isTouchDevice } from '../core/Input';
 import { gameState } from '../game/GameState';
 import { titleFor } from '../game/titles';
 import { portrait } from './avatar';
+import { legalLinks } from './legal';
 import { t } from '../i18n/ui';
 import { wallet } from '../net/wallet';
 import { MINI_GAME_IDS, type MiniGameId, type MiniGameResult, type Stars } from '../minigames/MiniGame';
@@ -125,6 +126,7 @@ export class Hud {
         <p class="small">${t('titleStats', { games: MINI_GAME_IDS.length, orn: gameState.ornamentCount, stars: gameState.totalStars })}</p>
         <button data-ok class="start" disabled><span class="label">${t('loadingPct', { pct: '0%' })}</span></button>
         <p class="small muted">${controls}</p>
+        ${legalLinks()}
       </div>`,
       (card) => {
         const start = card.querySelector<HTMLButtonElement>('[data-ok]')!;
