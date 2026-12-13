@@ -1,4 +1,9 @@
 {
+  "aircraft": [
+    "cartoon_airplane.glb",
+    "low_poly_plane.glb",
+    "pirate_balloon.glb"
+  ],
   "animations": [
     "Frostvale_Clips.glb",
     "Frostvale_Combat.glb",

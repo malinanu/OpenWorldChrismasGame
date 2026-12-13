@@ -674,6 +674,7 @@ It's mid-October 2026, so there are about **9 weeks** left. Weeks 1–3 are done
 | Asset | Author | License |
 |---|---|---|
 | KayKit Holiday Bits, Forest Nature Pack, Dungeon Pack, Restaurant Bits, RPG Tools Bits, Resource Bits, Board Game Bits, Adventurers, Character Animations | Kay Lousberg ([kaylousberg.com](https://www.kaylousberg.com), [itch.io](https://kaylousberg.itch.io)) | CC0 1.0. Credit not required but appreciated. License files are in each `public/assets/models/<pack>/` folder. |
+| Cartoon Airplane, Low-poly plane, pirateship hotairballoon (`public/assets/models/aircraft/`, not used in the game yet) | NaelBachmann, Biomonger and Meet_Savani on Sketchfab | **CC-BY-4.0: credit required** (see `public/assets/models/aircraft/LICENSE.txt`) |
 | Snow 02 texture | Rob Tuytel — [Poly Haven](https://polyhaven.com/a/snow_02) | CC0 (see `public/assets/textures/snow/LICENSE.txt`) |
 | stats-gl | Renaud Rohlinger | MIT |
 | Brackeys' VFX Bundle | Repackaged by Brackeys. Particles by [Picster](https://github.com/RPicster/Godot-particle-and-vfx-textures) and [Kenney](https://kenney.nl/assets/particle-pack); flipbooks by Thomas Iché; pre-drawn sheets by [CodeManu](https://codemanu.itch.io/vfx-free-pack) | CC0 (see `public/assets/textures/vfx/LICENSE.txt`) |

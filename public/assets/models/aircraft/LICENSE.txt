@@ -1,0 +1,15 @@
+Aircraft models (Sketchfab), all licensed CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+Commercial use is allowed; the authors must be credited wherever the game is shared.
+The files here are optimised copies (meshopt geometry, WebP textures, rescaled to game size and set on the ground).
+
+cartoon_airplane.glb
+  "Cartoon Airplane" (https://sketchfab.com/3d-models/cartoon-airplane-5d3a6f7c5aaa4d7299fb5c247160b8b3)
+  by NaelBachmann (https://sketchfab.com/Naelbachmann), licensed under CC-BY-4.0.
+
+low_poly_plane.glb
+  "Low-poly plane" (https://sketchfab.com/3d-models/low-poly-plane-abea105180cf492d8c1439dcf45cd429)
+  by Biomonger (https://sketchfab.com/Biomonger), licensed under CC-BY-4.0.
+
+pirate_balloon.glb
+  "pirateship hotairballoon" (https://sketchfab.com/3d-models/pirateship-hotairballoon-6ae5a620ba5d48519883f821730e00e1)
+  by Meet_Savani (https://sketchfab.com/Meet_Savani), licensed under CC-BY-4.0.
