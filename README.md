@@ -329,8 +329,9 @@ Two free-for-all arenas off the plaza: the **🥊 Boxing Ring** (east, a raised 
 - **Server-decided:** the server checks every swing's reach, arc, cooldown and the guard direction. The weapon table lives in `server/src/arena.ts`, mirrored in `src/fight/weapons.ts`; `npm run check-fight` keeps them, and the world layout, in step. KOs count towards the **🥊 Fighters** board in the Hall of Fame and the passport's Arena record.
 - **Tokens:** a fight costs **1 token** (2 for the strong weapons) and lasts **3 lives**.
   - Every account gets **3 free tokens**.
-  - Packs are bought in Passport → 🪙 Shop through **PayHere**: Rs 100 = 10, Rs 200 = 22, Rs 500 = 60 tokens.
-  - Only PayHere's signed server-to-server call adds tokens. The setup and going live are in `deploy/CLOUDPANEL.md` §6.
+  - Packs are bought in Passport → 🪙 Shop with **PayPal** (account or card): $0.99 = 10, $1.99 = 22, $4.99 = 60 tokens.
+  - The server makes each order at its own price and captures the payment itself; tokens are added only when PayPal reports it completed, once per order. Refunds and reversals take them back (verified webhook).
+  - PayHere (rupees) is still in the code as an alternative, used only if PayPal isn't set up. Setup for both is in `deploy/CLOUDPANEL.md` §6.
   - Practice with the snowman is free.
 - **Assets:** weapons and melee, guard and hit clips come from KayKit's Adventurers 1.0 pack (CC0), grafted onto our rig by `tools/build-combat-clips.mjs`. They are loaded only when someone fights. The gloves are built from simple shapes.
 

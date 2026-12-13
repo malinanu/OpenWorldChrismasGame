@@ -35,9 +35,20 @@ export interface Me {
 
 export interface Pack {
   id: string;
-  /** Price in rupees. */
+  /** Price in rupees (PayHere). */
   amount: number;
+  /** Price in US dollars (PayPal). */
+  usd: number;
   tokens: number;
+}
+
+/** Who takes payments, and what the shop needs to show them. */
+export interface PaymentInfo {
+  payments: boolean;
+  provider: 'paypal' | 'payhere' | null;
+  /** Public PayPal app id, for PayPal's buttons. */
+  paypalClientId: string | null;
+  currency: 'USD' | 'LKR';
 }
 
 export interface Customer {
@@ -198,7 +209,17 @@ class Api {
 
   /** Fight tokens: the balance, the packs for sale and what fights cost. */
   async tokens() {
-    return this.call<{ tokens: number; packs: Pack[]; fightCost: number; premiumExtra: number; lives: number; premium: string[]; payments: boolean }>('GET', '/tokens');
+    return this.call<{ tokens: number; packs: Pack[]; fightCost: number; premiumExtra: number; lives: number; premium: string[] } & PaymentInfo>('GET', '/tokens');
+  }
+
+  /** PayPal: our server makes the order at our price; the id goes to PayPal's buttons. */
+  async paypalOrder(pack: string) {
+    return this.call<{ id: string }>('POST', '/paypal/order', { pack });
+  }
+
+  /** PayPal: after the player approves, our server takes the payment and adds the tokens. */
+  async paypalCapture(orderId: string) {
+    return this.call<{ ok: true; added: number; tokens: number }>('POST', '/paypal/capture', { orderId });
   }
 
   /** Starts buying a pack: our order, and the form fields to post to PayHere. */

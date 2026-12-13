@@ -530,3 +530,5 @@ body.is-touch .profile-badge .pf-tok { position: absolute; right: -4px; bottom: 
 /* While fighting, the fight bar replaces the ornament tracker, the badge and the key hints. */
 #ui.fighting .tracker, #ui.fighting .profile-badge, #ui.fighting .hint { display: none; }
 .pp-page .row button.ghost { color: #1d3a66; box-shadow: inset 0 0 0 2px #b9ad95; background: transparent; }
+.paypal-buttons { margin: 10px auto 0; max-width: 340px; min-height: 48px; }
+.pay-err.ok { color: #2a8a3e; font-weight: 700; font-size: 1rem; text-align: center; }

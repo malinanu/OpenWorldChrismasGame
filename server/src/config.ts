@@ -17,6 +17,19 @@ export interface Config {
   staticDir: string | null;
   /** PayHere (token packs). Payments are off until the merchant ID and secret are set. */
   payhere: PayHereConfig;
+  /** PayPal (token packs in US dollars). Used instead of PayHere when its client ID and secret are set. */
+  paypal: PayPalConfig;
+}
+
+export interface PayPalConfig {
+  clientId: string;
+  clientSecret: string;
+  /** 'sandbox' (test money) until switched to 'live'. */
+  env: 'sandbox' | 'live';
+  /** The webhook's ID from the PayPal app, used to verify refund and reversal notices (optional). */
+  webhookId: string;
+  /** Overrides PayPal's API address (tests only). */
+  apiBase: string | null;
 }
 
 export interface PayHereConfig {
@@ -45,6 +58,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     sessionDays: Number(env.SESSION_DAYS ?? 30),
     origin: env.ORIGIN ?? null,
     staticDir: env.STATIC_DIR || null,
+    paypal: {
+      clientId: env.PAYPAL_CLIENT_ID ?? '',
+      clientSecret: env.PAYPAL_CLIENT_SECRET ?? '',
+      env: env.PAYPAL_ENV === 'live' ? 'live' : 'sandbox',
+      webhookId: env.PAYPAL_WEBHOOK_ID ?? '',
+      apiBase: env.PAYPAL_API_BASE || null,
+    },
     payhere: {
       merchantId: env.PAYHERE_MERCHANT_ID ?? '',
       merchantSecret: env.PAYHERE_MERCHANT_SECRET ?? '',

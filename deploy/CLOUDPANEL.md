@@ -115,41 +115,47 @@ Then push, or **Actions → Deploy → Re-run**. The deploy writes `~/frostvale-
 
 If `/ws` doesn't connect (players never appear), check that the vhost is the one from section 3. Its `@app` block carries the WebSocket `Upgrade` headers.
 
-## 6. Token payments with PayHere
+## 6. Token payments with PayPal
 
-Fights in the Boxing Ring and the Sword Arena cost tokens. Players buy packs (Rs 100 = 10, Rs 200 = 22, Rs 500 = 60) through PayHere's hosted checkout. Until the merchant ID and secret are set, the shop says "coming soon" and everyone fights with their 3 free tokens.
+Fights in the Boxing Ring and the Sword Arena cost tokens. Players buy packs with PayPal (a PayPal account, or a debit or credit card): **$0.99 = 10, $1.99 = 22, $4.99 = 60 tokens**. Until PayPal is set up, the shop says "coming soon" and everyone fights with their 3 free tokens.
 
 ### 6.1 Sandbox (testing, no real money)
-1. Sign up at **https://sandbox.payhere.lk** (a separate account from the live one).
-2. **Settings → Domains & Credentials → Add Domain/App**: add `openworldchrismasgame.3logiq.com`. PayHere shows a **Merchant Secret** for that domain. The secret is per domain, so add each domain you test on.
-3. Copy your **Merchant ID**, shown on the same page or the account's Integrations page.
+1. Sign in at **https://developer.paypal.com** with your PayPal account (a **Business** account is needed to receive money when you go live).
+2. **Apps & Credentials → Sandbox → Create App** (type: Merchant). Copy its **Client ID** and **Secret**.
+3. Still in the app: **Add Webhook** with the URL `https://openworldchrismasgame.3logiq.com/api/paypal/webhook` and these events:
+   - `Payment capture completed`
+   - `Payment capture refunded`
+   - `Payment capture reversed`
+
+   Copy the **Webhook ID**. The webhook is optional but recommended: it covers a payment whose confirmation never reached the game, and refunds.
 4. GitHub → **Settings → Environments → `CLOUDPANEL_STAGING`**:
 
 | Kind | Name | Value |
 |---|---|---|
-| Secret | `PAYHERE_MERCHANT_ID` | the merchant ID |
-| Secret | `PAYHERE_MERCHANT_SECRET` | the merchant secret for the domain |
-| Variable | `PAYHERE_SANDBOX` | `true` (the default; leave unset) |
-| Variable | `FROSTVALE_PUBLIC_URL` | only if the site isn't `https://openworldchrismasgame.3logiq.com` |
+| Secret | `PAYPAL_CLIENT_ID` | the app's Client ID |
+| Secret | `PAYPAL_CLIENT_SECRET` | the app's Secret |
+| Secret | `PAYPAL_WEBHOOK_ID` | the webhook's ID (optional) |
+| Variable | `PAYPAL_ENV` | `sandbox` (the default; leave unset) |
 
-5. Re-run the deploy. Then open the game, sign in, and go to Passport → 🪙 Shop → pick a pack. Pay with one of the **test cards** listed in PayHere's sandbox documentation. You come back to the game and a "+22 tokens" message appears.
+5. Re-run the deploy. Then open the game, sign in, and go to Passport → 🪙 Shop → pick a pack → PayPal. Log in with a **sandbox personal account**: developer.paypal.com → Testing Tools → Sandbox Accounts has one ready, with test money. The tokens appear as soon as you approve.
 
 How it works and why it's safe:
-- The server creates each order at its own price.
-- The player's browser is sent to PayHere with a signed form.
-- PayHere then calls `https://<site>/api/payhere/notify` server-to-server. Only that call adds tokens, after checking PayHere's signature, the merchant ID, and that the amount matches the order.
-- Repeat calls never add tokens twice.
-- Chargebacks take the tokens back.
-- Every change to a balance is recorded in the `token_ledger` table, and every order in `payments`.
-
-The notify URL must be reachable from the internet. On the staging site it is, through the `/api` route of the vhost.
+- The game shows PayPal's own buttons, and the player pays in PayPal's window.
+- Our server creates each order at its own price.
+- After approval, our server takes the payment itself, straight from PayPal. Tokens are added only when PayPal says the payment is completed for exactly that amount, and only once per order.
+- Refunds and reversals reported by the verified webhook take the tokens back.
+- Every order is in the `payments` table (with PayPal's order and capture ids), and every balance change is in `token_ledger`.
 
 ### 6.2 Going live
-1. Apply for a live PayHere merchant account. PayHere reviews the site, which links to the **Terms, Privacy and Refund** pages (`/terms.html`, `/privacy.html`, `/refunds.html`). **Read them first:** they are templates. Check the company name, the support email and the refund promise, and edit `public/*.html` as needed.
-2. In the live account, add the domain and get its merchant secret.
-3. Replace the two secrets with the live ones and set the variable `PAYHERE_SANDBOX` to `false`. Re-deploy.
+1. Make sure your PayPal **Business** account can receive payments, and that it's verified (linked bank or card).
+2. In developer.paypal.com switch to **Live**, create a Live app and its webhook (same URL and events), and copy the live Client ID, Secret and Webhook ID.
+3. Replace the three secrets with the live ones and set the variable `PAYPAL_ENV` to `live`. Re-deploy.
+4. Read `/terms.html`, `/privacy.html` and `/refunds.html` (templates) and adjust them to your business.
 
-### 6.3 Support
+### 6.3 Alternative: PayHere (Sri Lankan rupees)
+PayHere is still built in and is used only when PayPal is **not** set up. It needs a PayHere merchant account, then the secrets `PAYHERE_MERCHANT_ID` and `PAYHERE_MERCHANT_SECRET` (and `PAYHERE_SANDBOX=false` to go live). PayHere calls `https://<site>/api/payhere/notify` to confirm payments. Its prices are Rs 100 / 200 / 500.
+
+### 6.4 Support
 - Look up a player's purchases: `SELECT * FROM payments WHERE user_id = ?`.
 - Look up their token history: `SELECT * FROM token_ledger WHERE user_id = ? ORDER BY id`.
 - Give tokens by hand (a refund in tokens), inside one transaction:

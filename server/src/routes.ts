@@ -5,6 +5,7 @@ import type { Config } from './config.ts';
 import { CHARACTERS, isGameId } from './games.ts';
 import type { Board, Progress } from './progress.ts';
 import type { PayHere } from './payhere.ts';
+import type { PayPal } from './paypal.ts';
 import { PACKS, getPack, type PackId, type Tokens } from './tokens.ts';
 import { FIGHT_COST, LIVES, PREMIUM_EXTRA, WEAPONS } from './arena.ts';
 
@@ -30,8 +31,11 @@ export function bearer(req: FastifyRequest): string | null {
 
 const publicUser = (u: User) => ({ id: u.id, username: u.username, email: u.email, phone: u.phone, characterId: u.characterId, language: u.language, role: u.role, createdAt: u.createdAt });
 
-export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, progress: Progress, shop: { tokens: Tokens; payhere: PayHere }, hooks: Hooks = {}) {
-  const { tokens, payhere } = shop;
+export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, progress: Progress, shop: { tokens: Tokens; payhere: PayHere; paypal: PayPal }, hooks: Hooks = {}) {
+  const { tokens, payhere, paypal } = shop;
+  /** Who takes payments: PayPal when it's set up, else PayHere, else nobody (the shop says "coming soon"). */
+  const provider = () => (paypal.enabled ? 'paypal' : payhere.enabled ? 'payhere' : null);
+  const payments = () => ({ payments: !!provider(), provider: provider(), paypalClientId: paypal.enabled ? paypal.clientId : null, currency: paypal.enabled ? 'USD' : 'LKR' });
   // PayHere's notify call is an ordinary HTML form post.
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => {
     done(null, Object.fromEntries(new URLSearchParams(String(body))));
@@ -63,7 +67,7 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, pr
   });
 
   app.get('/api/health', async () => ({ ok: true }));
-  app.get('/api/config', async () => ({ authMode: cfg.authMode, characters: CHARACTERS, payments: payhere.enabled }));
+  app.get('/api/config', async () => ({ authMode: cfg.authMode, characters: CHARACTERS, ...payments() }));
 
   app.post('/api/auth/register', { config: authLimit }, async (req, reply) => {
     const body = z.object({ email, password, username, language }).parse(req.body);
@@ -120,7 +124,7 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, pr
     premiumExtra: PREMIUM_EXTRA,
     lives: LIVES,
     premium: WEAPONS.filter((w) => w.premium).map((w) => w.id),
-    payments: payhere.enabled,
+    ...payments(),
   });
 
   app.get('/api/tokens', async (req) => {
@@ -130,7 +134,7 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, pr
 
   app.post('/api/payhere/checkout', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
     const user = await requireUser(req);
-    if (!payhere.enabled) throw new AuthError(503, 'payments_off', 'Payments are not switched on yet.');
+    if (provider() !== 'payhere') throw new AuthError(503, 'payments_off', 'Payments are not switched on yet.');
     const name = z.string().trim().min(1).max(50);
     const body = z
       .object({
@@ -157,6 +161,38 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, pr
     const order = await payhere.order(user.id, id);
     if (!order) throw new AuthError(404, 'no_order', 'Order not found.');
     return { order, tokens: await tokens.balance(user.id) };
+  });
+
+  // PayPal: the game's PayPal buttons create the order here (our price) and capture it here (our check).
+  const payLimit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
+  app.post('/api/paypal/order', payLimit, async (req) => {
+    const user = await requireUser(req);
+    if (provider() !== 'paypal') throw new AuthError(503, 'payments_off', 'Payments are not switched on yet.');
+    const body = z.object({ pack: z.string().refine((p) => !!getPack(p), 'Unknown pack.') }).parse(req.body);
+    try {
+      return { id: await paypal.createOrder(user.id, body.pack as PackId) };
+    } catch (e) {
+      app.log.error(e, 'paypal order');
+      throw new AuthError(502, 'paypal', "PayPal didn't answer. Please try again.");
+    }
+  });
+
+  app.post('/api/paypal/capture', payLimit, async (req) => {
+    const user = await requireUser(req);
+    const body = z.object({ orderId: z.string().regex(/^[A-Za-z0-9-]{2,64}$/) }).parse(req.body);
+    const r = await paypal.capture(user.id, body.orderId);
+    if (!r.ok) {
+      app.log.warn({ code: r.code }, 'paypal capture refused');
+      throw new AuthError(r.code === 'not_found' ? 404 : 402, `paypal_${r.code}`, 'The payment did not go through. No tokens were taken from you.');
+    }
+    return r;
+  });
+
+  // Called by PayPal's servers; acted on only once PayPal confirms the signature.
+  app.post('/api/paypal/webhook', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const r = await paypal.webhook(req.headers, (req.body ?? {}) as Record<string, unknown>);
+    if (!r.ok) app.log.warn({ reason: r.reason }, 'paypal webhook not used');
+    return reply.status(r.ok || r.reason === 'off' ? 200 : 400).send({ ok: r.ok });
   });
 
   app.get('/api/leaderboard', async (req) => {

@@ -3,6 +3,11 @@ import { strings } from '../i18n';
 /** Text for the Boxing Ring and the Sword Arena. Native-speaker review wanted for si and ta. */
 export const ft = strings({
   en: {
+    payPaypalNote: 'Pay with PayPal or a debit or credit card. A PayPal window opens; you stay in the game.',
+    payLoading: 'Opening secure payment…',
+    payDone: '🪙 +{n} tokens added! You now have {total}.',
+    morePacks: 'Back to packs',
+    payNotNow: 'Payment cancelled. No money was taken.',
     tabShop: '🪙 Shop',
     shopTitle: 'Token shop',
     shopLead: 'Tokens let you fight in the Boxing Ring and the Sword Arena: {cost} token a fight (3 lives), {premium} for the Heavyweight gloves, Hand axe or Greatsword.',
@@ -90,6 +95,11 @@ export const ft = strings({
     deaths: 'knocked out {n}',
   },
   si: {
+    payPaypalNote: 'PayPal හෝ ඩෙබිට් හෝ ක්‍රෙඩිට් කාඩ්පතකින් ගෙවන්න. PayPal කවුළුවක් විවෘත වේ; ඔබ ක්‍රීඩාවේම සිටියි.',
+    payLoading: 'ආරක්ෂිත ගෙවීම විවෘත කරමින්…',
+    payDone: '🪙 ටෝකන +{n} එකතු කළා! දැන් ඔබ සතුව {total} යි.',
+    morePacks: 'පැකේජ වෙත ආපසු',
+    payNotNow: 'ගෙවීම අවලංගු කළා. මුදල් අය කළේ නැහැ.',
     tabShop: '🪙 සාප්පුව',
     shopTitle: 'ටෝකන සාප්පුව',
     shopLead: 'ටෝකන මගින් බොක්සිං වළල්ලේ සහ කඩු සටන් පිටියේ සටන් කළ හැක: සටනකට ටෝකන {cost} (ජීවිත 3), බර අත්වැසුම්, අත් පොරොව හෝ මහා කඩුවට {premium}.',
@@ -177,6 +187,11 @@ export const ft = strings({
     deaths: 'බිම වැටීම් {n}',
   },
   ta: {
+    payPaypalNote: 'PayPal அல்லது டெபிட் அல்லது கிரெடிட் அட்டை மூலம் செலுத்துங்கள். ஒரு PayPal சாளரம் திறக்கும்; நீங்கள் விளையாட்டிலேயே இருப்பீர்கள்.',
+    payLoading: 'பாதுகாப்பான கட்டணத்தைத் திறக்கிறோம்…',
+    payDone: '🪙 +{n} டோக்கன்கள் சேர்க்கப்பட்டன! இப்போது உங்களிடம் {total} உள்ளது.',
+    morePacks: 'தொகுப்புகளுக்குத் திரும்பு',
+    payNotNow: 'கட்டணம் ரத்து செய்யப்பட்டது. பணம் எடுக்கப்படவில்லை.',
     tabShop: '🪙 கடை',
     shopTitle: 'டோக்கன் கடை',
     shopLead: 'டோக்கன்கள் மூலம் குத்துச்சண்டை வளையத்திலும் வாள் சண்டை அரங்கத்திலும் சண்டையிடலாம்: ஒரு சண்டைக்கு {cost} டோக்கன் (3 உயிர்கள்), கனமான கையுறைகள், கைக்கோடரி அல்லது பெரிய வாளுக்கு {premium}.',

@@ -1,11 +1,11 @@
 import type { Pool, Row } from './db.ts';
 import type mysql from 'mysql2/promise';
 
-/** Token packs for sale (Sri Lankan rupees). Bigger packs come with bonus tokens. */
+/** Token packs for sale: rupees through PayHere, US dollars through PayPal. Bigger packs come with bonus tokens. */
 export const PACKS = [
-  { id: 'p100', amount: 100, tokens: 10 },
-  { id: 'p200', amount: 200, tokens: 22 },
-  { id: 'p500', amount: 500, tokens: 60 },
+  { id: 'p100', amount: 100, usd: 0.99, tokens: 10 },
+  { id: 'p200', amount: 200, usd: 1.99, tokens: 22 },
+  { id: 'p500', amount: 500, usd: 4.99, tokens: 60 },
 ] as const;
 export type PackId = (typeof PACKS)[number]['id'];
 export const getPack = (id: unknown) => PACKS.find((p) => p.id === id);
