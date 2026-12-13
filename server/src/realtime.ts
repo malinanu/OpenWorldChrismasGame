@@ -462,7 +462,7 @@ export class Realtime {
     c.sortie++;
     c.lastHitBy = null;
     c.trail = [];
-    s.at = 0; // the client moves the player to the runway: not a cheat
+    s.at = -Infinity; // the client moves the player to the runway: not a cheat (0 would still be "recent" on a freshly started server)
     this.broadcast(c.room, { t: 'pilot', id: c.user.id, p: plane.id, hp: plane.hp });
   }
 
@@ -545,7 +545,7 @@ export class Realtime {
     c.trail = [];
     c.lastHitBy = null;
     c.downUntil = clock() + DOWN_TIME;
-    if (s) s.at = 0; // they walk back in at the airfield: not a cheat
+    if (s) s.at = -Infinity; // they walk back in at the airfield: not a cheat
     this.broadcast(c.room, { t: 'downed', id: c.user.id, by: by?.user.id ?? null, p: plane.id, crash: crash ? 1 : 0, at: s ? [r2(s.x), r2(s.y), r2(s.z)] : null });
   }
 
