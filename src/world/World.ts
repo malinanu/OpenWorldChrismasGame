@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { assets } from '../core/AssetLoader';
-import { initPhysics, Physics, RAPIER } from '../core/Physics';
+import { initPhysics, Physics } from '../core/Physics';
 import type { MiniGameId } from '../minigames/MiniGame';
 import { cottageNight, cottagePorch } from './Cottages';
 import { buildInstanced, modelBounds, type Placement } from './Instancing';
@@ -131,7 +131,7 @@ export class World {
     this.terrain.mesh.material = await createSnowGroundMaterial({ vertexColors: true });
     this.scene.add(this.terrain.mesh);
     if (this.terrain.ice) this.scene.add(this.terrain.ice);
-    this.terrain.addCollider(this.physics.world);
+    this.terrain.addCollider(this.physics);
 
     // Cobblestone roads, lanterns along them and signposts at the plaza.
     const roadMesh = this.roads.build((x, z) => Math.max(this.groundY(x, z), this.terrain.meshHeightAt(x, z)));
@@ -147,7 +147,7 @@ export class World {
     // The fight arenas: their own meshes and colliders, plus lanterns, walls and torches as props.
     const arenaDefs = d.arenas ?? ARENAS;
     d.props.push(...arenaProps(arenaDefs));
-    this.arenas = await buildArenas(arenaDefs, { scene: this.scene, physics: this.physics.world, groundY: (x, z) => this.groundY(x, z), detailShadows: this.highShadows });
+    this.arenas = await buildArenas(arenaDefs, { scene: this.scene, physics: this.physics, groundY: (x, z) => this.groundY(x, z), detailShadows: this.highShadows });
 
     onStep?.(t('growingForest'));
     await Promise.all(d.scatter.map((s) => this.scatter({ ...s, count: Math.round(s.count * opts.forest) })));
@@ -390,20 +390,19 @@ export class World {
     const box = modelBounds(source);
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
-    const w = this.physics.world;
     for (const p of placements) {
-      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.rotationY);
-      const body = w.createRigidBody(
-        RAPIER.RigidBodyDesc.fixed().setTranslation(p.position.x, p.position.y, p.position.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }),
-      );
       if (kind === 'trunk') {
         const r = Math.max(0.35, Math.min(size.x, size.z) * 0.12) * p.scale;
-        w.createCollider(RAPIER.ColliderDesc.cylinder((size.y * p.scale) / 2, r).setTranslation(0, (size.y * p.scale) / 2, 0), body);
+        const hh = (size.y * p.scale) / 2;
+        this.physics.addCylinder({ x: p.position.x, y: p.position.y + hh, z: p.position.z }, hh, r);
       } else {
         const s = p.scale;
-        w.createCollider(
-          RAPIER.ColliderDesc.cuboid((size.x * s) / 2, (size.y * s) / 2, (size.z * s) / 2).setTranslation(center.x * s, center.y * s, center.z * s),
-          body,
+        // The box's centre is offset in the model; turn that offset with the placement.
+        const off = new THREE.Vector3(center.x * s, center.y * s, center.z * s).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.rotationY);
+        this.physics.addBox(
+          { x: p.position.x + off.x, y: p.position.y + off.y, z: p.position.z + off.z },
+          { x: (size.x * s) / 2, y: (size.y * s) / 2, z: (size.z * s) / 2 },
+          p.rotationY,
         );
       }
     }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { assets } from '../../core/AssetLoader';
 import { audio } from '../../core/Audio';
 import { haptic, isTouchDevice } from '../../core/Input';
-import { Physics, RAPIER } from '../../core/Physics';
+import { Physics, type DynamicBody } from '../../core/Physics';
 import { Burst } from '../../vfx/Burst';
 import { Snowfall } from '../../vfx/Snowfall';
 import { Lighting } from '../../world/Lighting';
@@ -69,7 +69,7 @@ export class AdventDiceRace implements MiniGame {
   private phase: Phase = 'await';
   private phaseTime = 0;
   private time = 0;
-  private dieBody: RAPIER.RigidBody | null = null;
+  private dieBody: DynamicBody | null = null;
   private stillTime = 0;
   private roll = 0;
   private stepsLeft = 0;
@@ -154,12 +154,10 @@ export class AdventDiceRace implements MiniGame {
     this.racers.forEach((r, i) => r.pawn.position.copy(this.squarePos(0, i)));
 
     // Dice tray: the board interior, fenced by invisible walls.
-    const w = this.physics.world;
-    const fixed = w.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    w.createCollider(RAPIER.ColliderDesc.cuboid(6, 0.5, 6).setTranslation(this.center.x, -0.5, this.center.z).setFriction(0.8).setRestitution(0.3), fixed);
+    this.physics.addBox({ x: this.center.x, y: -0.5, z: this.center.z }, { x: 6, y: 0.5, z: 6 }, 0, { friction: 0.8, restitution: 0.3 });
     const half = 2.5 * CELL - 0.1;
     for (const [x, z, hx, hz] of [[0, -half, half, 0.1], [0, half, half, 0.1], [-half, 0, 0.1, half], [half, 0, 0.1, half]]) {
-      w.createCollider(RAPIER.ColliderDesc.cuboid(hx, 3, hz).setTranslation(this.center.x + x, 2.5, this.center.z + z).setRestitution(0.4), fixed);
+      this.physics.addBox({ x: this.center.x + x, y: 2.5, z: this.center.z + z }, { x: hx, y: 3, z: hz }, 0, { restitution: 0.4 });
     }
 
     this.sparkles = new Burst(sparkle, 400, true, -3);
@@ -302,20 +300,21 @@ export class AdventDiceRace implements MiniGame {
 
   private throwDie() {
     const r = this.current;
-    const w = this.physics.world;
-    if (this.dieBody) w.removeRigidBody(this.dieBody);
+    if (this.dieBody) this.physics.remove(this.dieBody);
     this.racers.forEach((x) => (x.die.visible = false));
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
     const side = Math.random() < 0.5 ? -1 : 1;
-    const body = w.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(this.center.x + side * 1.6, 2.6, this.center.z + 1.8)
-        .setRotation({ x: q.x, y: q.y, z: q.z, w: q.w })
-        .setLinvel(-side * (3 + Math.random() * 2), 1 + Math.random() * 2, -(3 + Math.random() * 2))
-        .setAngvel({ x: (Math.random() - 0.5) * 30, y: (Math.random() - 0.5) * 30, z: (Math.random() - 0.5) * 30 })
-        .setCcdEnabled(true),
-    );
-    w.createCollider(RAPIER.ColliderDesc.roundCuboid(0.42, 0.42, 0.42, 0.07).setRestitution(0.35).setFriction(0.6).setDensity(1.5), body);
+    const body = this.physics.addDynamic({
+      shape: { box: [0.49, 0.49, 0.49], round: 0.07 },
+      position: { x: this.center.x + side * 1.6, y: 2.6, z: this.center.z + 1.8 },
+      rotation: { x: q.x, y: q.y, z: q.z, w: q.w },
+      linvel: { x: -side * (3 + Math.random() * 2), y: 1 + Math.random() * 2, z: -(3 + Math.random() * 2) },
+      angvel: { x: (Math.random() - 0.5) * 30, y: (Math.random() - 0.5) * 30, z: (Math.random() - 0.5) * 30 },
+      ccd: true,
+      restitution: 0.35,
+      friction: 0.6,
+      density: 1.5,
+    });
     this.dieBody = body;
     r.die.visible = true;
     this.stillTime = 0;

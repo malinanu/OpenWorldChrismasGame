@@ -90,7 +90,7 @@ export class Overworld implements OverworldContract {
     const saved = gameState.data.playerPosition;
     const spawn = new THREE.Vector3(...(saved ?? d.spawn));
     spawn.y = this.world.groundY(spawn.x, spawn.z);
-    this.player.attach(this.world.physics.world, spawn);
+    this.player.attach(this.world.physics, spawn);
     this.world.scene.add(this.player.object);
     this.fight = new SnowballFight(this.player, this.hud, (x, z) => this.world.groundY(x, z), (x, z) => this.world.onSnow(x, z));
     await this.fight.load();
@@ -214,8 +214,7 @@ export class Overworld implements OverworldContract {
       dt,
       active ? input : ({ look: { x: 0, y: 0 }, wheel: 0 } as Input),
       this.player.position,
-      this.world.physics.world,
-      this.player.collider,
+      this.world.physics,
       (x, z) => this.world.groundY(x, z),
       active ? this.player.speed : 0,
       this.player.facingAngle,

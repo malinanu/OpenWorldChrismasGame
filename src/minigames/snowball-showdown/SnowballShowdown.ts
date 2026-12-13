@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { assets } from '../../core/AssetLoader';
 import { audio } from '../../core/Audio';
 import { haptic, isTouchDevice } from '../../core/Input';
-import { Physics, RAPIER } from '../../core/Physics';
+import { Physics, type DynamicBody } from '../../core/Physics';
 import { buildInstanced, modelBounds, type Placement } from '../../world/Instancing';
 import { Lighting } from '../../world/Lighting';
 import { createSnowGroundMaterial, setWorldUvs } from '../../world/SnowGround';
@@ -25,7 +25,7 @@ interface Target {
 }
 
 interface Ball {
-  body: RAPIER.RigidBody;
+  body: DynamicBody;
   mesh: THREE.Object3D;
   age: number;
 }
@@ -164,8 +164,7 @@ export class SnowballShowdown implements MiniGame {
     this.scene.add(this.puffs.points, this.sparkles.points, this.snow.points);
 
     // Physics ground for bouncing snowballs.
-    const ground = this.physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    this.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(80, 0.5, 80).setTranslation(0, -0.5, 0).setFriction(0.9).setRestitution(0.2), ground);
+    this.physics.addBox({ x: 0, y: -0.5, z: 0 }, { x: 80, y: 0.5, z: 80 }, 0, { friction: 0.9, restitution: 0.2 });
 
     this.frame();
   }
@@ -309,7 +308,7 @@ export class SnowballShowdown implements MiniGame {
     const origin = this.cannon.position.clone().add(new THREE.Vector3(0, 1.4, 0)).addScaledVector(aim.clone().sub(this.cannon.position).setY(0).normalize(), 1.6);
     const delta = aim.clone().sub(origin);
     const flight = THREE.MathUtils.clamp(delta.length() / 30, 0.3, 1.1);
-    const g = this.physics.world.gravity.y;
+    const g = this.physics.gravity;
     const v = new THREE.Vector3(delta.x / flight, (delta.y - 0.5 * g * flight * flight) / flight, delta.z / flight);
     return { origin, v, flight, g };
   }
@@ -329,10 +328,7 @@ export class SnowballShowdown implements MiniGame {
 
   private fire(aim: THREE.Vector3) {
     const { origin, v } = this.solveShot(aim);
-    const body = this.physics.world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(origin.x, origin.y, origin.z).setLinvel(v.x, v.y, v.z).setCcdEnabled(true).setLinearDamping(0.05),
-    );
-    this.physics.world.createCollider(RAPIER.ColliderDesc.ball(0.3).setRestitution(0.3).setDensity(2), body);
+    const body = this.physics.addDynamic({ shape: { ball: 0.3 }, position: origin, linvel: v, ccd: true, linearDamping: 0.05, restitution: 0.3, density: 2 });
     const mesh = this.models['holiday/snowball'].clone(true);
     mesh.scale.setScalar(2);
     mesh.position.copy(origin);
@@ -453,7 +449,7 @@ export class SnowballShowdown implements MiniGame {
     this.balls = this.balls.filter((b) => {
       if (b.age < 3) return true;
       this.scene.remove(b.mesh);
-      this.physics.world.removeRigidBody(b.body);
+      this.physics.remove(b.body);
       return false;
     });
   }

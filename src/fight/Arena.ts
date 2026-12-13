@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { assets } from '../core/AssetLoader';
-import { RAPIER } from '../core/Physics';
+import type { Physics } from '../core/Physics';
 import { FONT_STACK } from '../i18n';
 import { ft } from './strings';
 import { ARENA_EMOJI, type ArenaDef } from './weapons';
@@ -238,7 +238,7 @@ function signTexture(text: string) {
 
 export interface ArenaBuildContext {
   scene: THREE.Scene;
-  physics: RAPIER.World;
+  physics: Physics;
   groundY: (x: number, z: number) => number;
   /** Small pieces (posts, pads, the bell) cast shadows too (Pretty preset only). */
   detailShadows?: boolean;
@@ -257,12 +257,10 @@ export async function buildArenas(defs: ArenaDef[], ctx: ArenaBuildContext): Pro
     group.rotation.y = f.yaw;
     ctx.scene.add(group);
     group.updateMatrixWorld(true);
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), f.yaw);
     /** A fixed box collider, given in the arena's local frame. */
     const box = (lx: number, ly: number, lz: number, hx: number, hy: number, hz: number) => {
       const p = new THREE.Vector3(lx, ly, lz).applyMatrix4(group.matrixWorld);
-      const body = ctx.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(p.x, p.y, p.z).setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }));
-      ctx.physics.createCollider(RAPIER.ColliderDesc.cuboid(hx, hy, hz), body);
+      ctx.physics.addBox(p, { x: hx, y: hy, z: hz }, f.yaw);
     };
     const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
       const m = new THREE.Mesh(geo, mat);
@@ -344,8 +342,7 @@ export async function buildArenas(defs: ArenaDef[], ctx: ArenaBuildContext): Pro
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = floor + 0.01;
       group.add(ring);
-      const body = ctx.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(d.x, gy + floor / 2, d.z));
-      ctx.physics.createCollider(RAPIER.ColliderDesc.cylinder(floor / 2, WALL_R - 0.1), body);
+      ctx.physics.addCylinder({ x: d.x, y: gy + floor / 2, z: d.z }, floor / 2, WALL_R - 0.1);
     }
 
     // The arch over the way in, with the arena's name on both faces.
@@ -388,8 +385,7 @@ export async function buildArenas(defs: ArenaDef[], ctx: ArenaBuildContext): Pro
       dummy.add(s);
     }
     ctx.scene.add(dummy);
-    const sb = ctx.physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(home.x, home.y + 0.9, home.z));
-    ctx.physics.createCollider(RAPIER.ColliderDesc.cylinder(0.9, 0.55), sb);
+    ctx.physics.addCylinder({ x: home.x, y: home.y + 0.9, z: home.z }, 0.9, 0.55);
 
     sites.push({ def: d, center: new THREE.Vector3(d.x, gy + floor, d.z), floor, dummy, dummyHome: home });
   }

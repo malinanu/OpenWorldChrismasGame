@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Input } from '../core/Input';
-import { RAPIER } from '../core/Physics';
+import type { Physics } from '../core/Physics';
 
 /** Orbit-follow camera with mouse look, wheel zoom and collision pull-in. */
 export class FollowCamera {
@@ -17,7 +17,7 @@ export class FollowCamera {
   /** Extra boom length while running, eased in and out. */
   private runPull = 0;
 
-  update(dt: number, input: Input, focus: THREE.Vector3, world: RAPIER.World, exclude: RAPIER.Collider, groundY: (x: number, z: number) => number, speed = 0, facing?: number) {
+  update(dt: number, input: Input, focus: THREE.Vector3, physics: Physics, groundY: (x: number, z: number) => number, speed = 0, facing?: number) {
     const k = 0.0025 * this.sensitivity;
     this.yaw -= input.look.x * k;
     this.pitch += input.look.y * k * (this.invertY ? -1 : 1);
@@ -45,8 +45,8 @@ export class FollowCamera {
     const distance = this.distance * (portrait ? 1.25 : 1) + this.runPull;
     // Pull in when something is between the player and the camera.
     let want = distance;
-    const hit = world.castRay(new RAPIER.Ray(this.target, dir), distance, true, undefined, undefined, exclude);
-    if (hit) want = Math.max(1.5, hit.timeOfImpact - 0.3);
+    const hit = physics.castRay(this.target, dir, distance);
+    if (hit !== null) want = Math.max(1.5, hit - 0.3);
     this.current = want < this.current ? want : THREE.MathUtils.lerp(this.current, want, 1 - Math.exp(-dt * 4));
 
     const pos = this.target.clone().addScaledVector(dir, this.current);

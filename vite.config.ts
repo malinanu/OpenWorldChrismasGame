@@ -5,55 +5,54 @@ import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
- * Rapier's WebAssembly (3 MB) shipped as a gzip file the game unpacks itself with
- * DecompressionStream, so it stays ~1.2 MB on the wire whether or not the web server
- * compresses .wasm. It's named .bin so no server labels it `Content-Encoding: gzip`; if one
- * unpacks it anyway, the magic-number check below takes the bytes as they are. Replaces the `import * as wasm from "./rapier_wasm3d_bg.wasm"` in
- * @dimforge/rapier3d with a module that fetches, unpacks and instantiates it.
+ * WebAssembly engines (Jolt physics, Recast navigation) shipped gzip-compressed as `.wasm.bin`
+ * files the game unpacks itself with DecompressionStream, so each is ~60% smaller on the wire
+ * whether or not the web server compresses .wasm. They're named .bin so no server labels them
+ * `Content-Encoding: gzip`; if one unpacks a file anyway, the magic-number check takes the bytes
+ * as they are. `import { loadWasm } from 'virtual:wasm-gz'` → `loadWasm('jolt')` resolves to the
+ * bytes, or null in browsers without DecompressionStream (iOS < 16.4), which then fetch the
+ * engine's own uncompressed .wasm as usual.
  */
-function rapierGzip(): Plugin {
+function wasmGz(files: Record<string, string>): Plugin {
   const require = createRequire(import.meta.url);
-  const wasmPath = require.resolve('@dimforge/rapier3d/rapier_wasm3d_bg.wasm');
-  const gluePath = require.resolve('@dimforge/rapier3d/rapier_wasm3d_bg.js');
-  const VIRTUAL = '\0rapier-wasm-gz';
-  const wasm = readFileSync(wasmPath);
-  const gz = gzipSync(wasm, { level: 9 });
-  const fileName = `assets/rapier3d-${createHash('sha256').update(gz).digest('hex').slice(0, 8)}.wasm.bin`;
-  const rawName = fileName.replace(/\.wasm\.bin$/, '.wasm');
-  const exportNames = WebAssembly.Module.exports(new WebAssembly.Module(wasm)).map((e) => e.name);
+  const VIRTUAL = '\0wasm-gz';
+  const entries = Object.entries(files).map(([name, spec]) => {
+    // A package export, or (for packages that don't export it) a path from the project root.
+    const wasm = readFileSync(spec.startsWith('./') ? spec : require.resolve(spec));
+    const gz = gzipSync(wasm, { level: 9 });
+    return { name, gz, fileName: `assets/${name}-${createHash('sha256').update(gz).digest('hex').slice(0, 8)}.wasm.bin` };
+  });
   let build = false;
   return {
-    name: 'rapier-gzip',
+    name: 'wasm-gz',
     enforce: 'pre',
     configResolved(c) {
       build = c.command === 'build';
     },
-    resolveId(id, importer) {
-      if (id === './rapier_wasm3d_bg.wasm' && importer?.includes('@dimforge/rapier3d')) return VIRTUAL;
+    resolveId(id) {
+      if (id === 'virtual:wasm-gz') return VIRTUAL;
     },
     load(id) {
       if (id !== VIRTUAL) return;
-      if (build) {
-        this.emitFile({ type: 'asset', fileName, source: gz });
-        // Uncompressed copy for browsers without DecompressionStream (iOS < 16.4).
-        this.emitFile({ type: 'asset', fileName: rawName, source: wasm });
-      }
-      return `import * as glue from ${JSON.stringify(gluePath)};
-const packed = typeof DecompressionStream !== 'undefined';
-const res = await fetch(new URL(packed ? ${JSON.stringify(fileName)} : ${JSON.stringify(rawName)}, document.baseURI));
-if (!res.ok) throw new Error('Physics engine failed to download (' + res.status + ')');
-let bytes = await res.arrayBuffer();
-const head = new Uint8Array(bytes, 0, 2);
-if (head[0] === 0x1f && head[1] === 0x8b) bytes = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-const { instance } = await WebAssembly.instantiate(bytes, { './rapier_wasm3d_bg.js': glue });
-export const { ${exportNames.join(', ')} } = instance.exports;`;
+      if (build) for (const e of entries) this.emitFile({ type: 'asset', fileName: e.fileName, source: e.gz });
+      const map = Object.fromEntries(entries.map((e) => [e.name, e.fileName]));
+      return `const FILES = ${JSON.stringify(map)};
+export async function loadWasm(name) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  const res = await fetch(new URL(FILES[name], document.baseURI));
+  if (!res.ok) throw new Error(name + ' failed to download (' + res.status + ')');
+  const bytes = await res.arrayBuffer();
+  const head = new Uint8Array(bytes, 0, 2);
+  if (head[0] !== 0x1f || head[1] !== 0x8b) return bytes;
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}`;
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        const url = req.url ?? '';
-        if (!url.endsWith(fileName) && !url.endsWith(rawName)) return next();
-        res.setHeader('Content-Type', url.endsWith(rawName) ? 'application/wasm' : 'application/octet-stream');
-        res.end(url.endsWith(rawName) ? wasm : gz);
+        const e = entries.find((x) => (req.url ?? '').endsWith(x.fileName));
+        if (!e) return next();
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.end(e.gz);
       });
     },
   };
@@ -67,8 +66,14 @@ const GAME_SERVER = {
 export default defineConfig({
   // Relative base so the build works from a sub-folder (itch.io, GitHub Pages).
   base: './',
-  plugins: [rapierGzip()],
-  optimizeDeps: { exclude: ['@dimforge/rapier3d'] },
+  plugins: [
+    wasmGz({
+      jolt: 'jolt-physics/jolt-physics.wasm.wasm',
+      recast: './node_modules/@recast-navigation/wasm/dist/recast-navigation.wasm.wasm',
+    }),
+  ],
+  // Their glue finds its .wasm next to itself (import.meta.url), which pre-bundling would break.
+  optimizeDeps: { exclude: ['jolt-physics', '@recast-navigation/wasm', '@recast-navigation/core', 'recast-navigation'] },
   // The game server (server/, port 3100) behind the same origin, as nginx does in production.
   server: { proxy: GAME_SERVER },
   preview: { proxy: GAME_SERVER },

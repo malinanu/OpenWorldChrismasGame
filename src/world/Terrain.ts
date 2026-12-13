@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAPIER } from '../core/Physics';
+import type { Physics } from '../core/Physics';
 import { setWorldUvs } from './SnowGround';
 
 export interface FlatSpot {
@@ -181,19 +181,16 @@ export class Terrain {
   }
 
   /** Static trimesh collider matching the rendered terrain. */
-  addCollider(world: RAPIER.World) {
+  addCollider(physics: Physics) {
     const geo = this.mesh.geometry;
-    const verts = new Float32Array(geo.attributes.position.array);
-    const idx = new Uint32Array(geo.index!.array);
-    const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx).setFriction(0.8), body);
+    physics.addTrimesh(geo.attributes.position.array, geo.index!.array, { friction: 0.8 });
     // Invisible walls just inside the rim, as a safety net.
     const h = this.opts.half - 8;
     const walls: [number, number, number, number][] = [
       [0, -h, h, 1], [0, h, h, 1], [-h, 0, 1, h], [h, 0, 1, h],
     ];
     for (const [x, z, hx, hz] of walls) {
-      world.createCollider(RAPIER.ColliderDesc.cuboid(hx, 40, hz).setTranslation(x, 20, z), body);
+      physics.addBox({ x, y: 20, z }, { x: hx, y: 40, z: hz });
     }
   }
 }

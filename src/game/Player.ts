@@ -3,7 +3,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { audio } from '../core/Audio';
 import { assets } from '../core/AssetLoader';
 import type { Input } from '../core/Input';
-import { RAPIER } from '../core/Physics';
+import type { Character, Physics } from '../core/Physics';
 import { equip, prepareAction } from '../fight/WeaponModels';
 
 /** Just the clips the game plays, merged by tools/optimize-assets.mjs. */
@@ -26,9 +26,7 @@ export class Player {
   private mixer!: THREE.AnimationMixer;
   private actions = new Map<string, THREE.AnimationAction>();
   private current?: THREE.AnimationAction;
-  private body!: RAPIER.RigidBody;
-  collider!: RAPIER.Collider;
-  private controller!: RAPIER.KinematicCharacterController;
+  private character!: Character;
   private velocityY = 0;
   private grounded = true;
   private facing = 0;
@@ -136,18 +134,10 @@ export class Player {
     void equip(this.model, id);
   }
 
-  attach(world: RAPIER.World, spawn: THREE.Vector3) {
-    this.body = world.createRigidBody(
-      RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(spawn.x, spawn.y + HALF_HEIGHT + RADIUS + 0.1, spawn.z),
-    );
-    this.collider = world.createCollider(RAPIER.ColliderDesc.capsule(HALF_HEIGHT, RADIUS), this.body);
-    this.controller = world.createCharacterController(0.02);
-    this.controller.setUp({ x: 0, y: 1, z: 0 });
-    this.controller.setMaxSlopeClimbAngle((55 * Math.PI) / 180);
-    this.controller.setMinSlopeSlideAngle((40 * Math.PI) / 180);
-    this.controller.enableAutostep(0.5, 0.2, true);
-    this.controller.enableSnapToGround(0.6);
-    const t = this.body.translation();
+  attach(physics: Physics, spawn: THREE.Vector3) {
+    // Steps up kerbs and the ring's canvas (0.5 m), sticks to slopes going down, climbs up to 55°.
+    this.character = physics.createCharacter({ x: spawn.x, y: spawn.y + 0.1, z: spawn.z }, { halfHeight: HALF_HEIGHT, radius: RADIUS, maxSlopeDeg: 55, stepUp: 0.5, snapDown: 0.6 });
+    const t = this.character.position();
     this.safe = { x: t.x, y: t.y, z: t.z };
     this.syncObject();
   }
@@ -157,10 +147,9 @@ export class Player {
   }
 
   teleport(p: THREE.Vector3) {
-    this.body.setNextKinematicTranslation({ x: p.x, y: p.y + HALF_HEIGHT + RADIUS + 0.1, z: p.z });
-    this.body.setTranslation({ x: p.x, y: p.y + HALF_HEIGHT + RADIUS + 0.1, z: p.z }, true);
+    this.safe = { x: p.x, y: p.y + 0.1, z: p.z };
+    this.character.teleport(this.safe);
     this.velocityY = 0;
-    this.safe = { x: p.x, y: p.y + HALF_HEIGHT + RADIUS + 0.1, z: p.z };
     this.syncObject();
   }
 
@@ -216,21 +205,18 @@ export class Player {
     // A shove from a hit rides on top of walking and fades out in about a third of a second.
     const desired = { x: (dir.x * speed + this.knock.x) * dt, y: this.velocityY * dt, z: (dir.z * speed + this.knock.y) * dt };
     this.knock.multiplyScalar(Math.exp(-dt * 9));
-    this.controller.computeColliderMovement(this.collider, desired);
-    const m = this.controller.computedMovement();
-    const t = this.body.translation();
+    const m = this.character.move(desired, dt);
+    const t = this.character.position();
     if (!Number.isFinite(m.x + m.y + m.z + t.x + t.y + t.z)) {
       // Degenerate contact (e.g. spawned inside a collider): drop this step and go back to the last good spot.
-      this.body.setTranslation(this.safe, true);
-      this.body.setNextKinematicTranslation(this.safe);
+      this.character.teleport(this.safe);
       this.velocityY = 0;
       this.mixer.update(dt);
       return;
     }
     this.safe = { x: t.x, y: t.y, z: t.z };
-    this.body.setNextKinematicTranslation({ x: t.x + m.x, y: t.y + m.y, z: t.z + m.z });
     const wasGrounded = this.grounded;
-    this.grounded = this.controller.computedGrounded();
+    this.grounded = this.character.grounded;
     if (this.grounded && this.airTime > 0.35) audio.sfx('step', 0.6); // landing thump
     this.airTime = this.grounded ? 0 : this.airTime + dt;
     if (this.grounded && this.velocityY < 0) this.velocityY = -1;
@@ -261,10 +247,10 @@ export class Player {
     this.mixer.update(dt);
   }
 
-  /** Copy the physics body (which the world just stepped) onto the visual. */
+  /** Copy the character's position (its feet) onto the visual. */
   syncObject() {
-    const t = this.body.translation();
-    this.object.position.set(t.x, t.y - HALF_HEIGHT - RADIUS, t.z);
+    const t = this.character.position();
+    this.object.position.set(t.x, t.y, t.z);
   }
 
   /** Keep the idle anim ticking while a mini-game or menu is up. */
