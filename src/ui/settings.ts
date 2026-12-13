@@ -5,6 +5,7 @@ import { canFullscreen, setFullscreen } from './hud';
 import { t } from '../i18n/ui';
 import { lang, LANGS, type Lang } from '../i18n';
 import { langChips } from './language';
+import { legalLinks } from './legal';
 
 /** The passport's Settings tab, "Travel preferences" on the passport paper: graphics, day & night, sound, volume, fullscreen. */
 export function mountSettings(root: HTMLElement, opts: { onQuality: (q: Quality) => void; onLanguage: (l: Lang) => void; onAuto?: (on: boolean) => void }) {
@@ -18,7 +19,8 @@ export function mountSettings(root: HTMLElement, opts: { onQuality: (q: Quality)
     ${row(t('world'), `<button type="button" class="pchip ${s.dayNight ? 'on' : ''}" data-daynight>${t('dayNight')}</button>`)}
     ${row(t('sound'), `${toggle('music', t('music'))}${toggle('sfx', t('effects'))}`)}
     ${row(t('volume'), `<input type="range" class="cane" min="0" max="1" step="0.05" value="${s.volume}" data-volume aria-label="${t('volumeAria')}">`)}
-    ${canFullscreen() ? row(t('screen'), `<button type="button" class="pchip" data-fullscreen>${document.fullscreenElement ? t('exitFullscreen') : t('fullscreen')}</button>`) : ''}`;
+    ${canFullscreen() ? row(t('screen'), `<button type="button" class="pchip" data-fullscreen>${document.fullscreenElement ? t('exitFullscreen') : t('fullscreen')}</button>`) : ''}
+    ${legalLinks()}`;
   root.querySelectorAll<HTMLButtonElement>('[data-setlang]').forEach((b) => b.addEventListener('click', () => opts.onLanguage(b.dataset.setlang as Lang)));
   root.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((b) => b.addEventListener('click', () => opts.onQuality(b.dataset.quality as Quality)));
   // The candy-cane fill follows the volume.

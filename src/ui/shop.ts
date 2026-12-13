@@ -3,6 +3,7 @@ import { ft } from '../fight/strings';
 import { api, type Customer, type Pack } from '../net/api';
 import { wallet } from '../net/wallet';
 import { esc } from './account';
+import { legalLinks } from './legal';
 
 const CUSTOMER_KEY = 'frostvale.payCustomer';
 
@@ -44,7 +45,7 @@ export function mountShop(root: HTMLElement) {
   const draw = (html: string) => {
     root.innerHTML = `<h3 class="pp-sub">${ft('shopTitle')} <span class="shop-bal">🪙 ${wallet.tokens ?? '–'}</span></h3>${html}`;
   };
-  const legal = `<p class="shop-legal"><a href="terms.html" target="_blank" rel="noopener">${ft('terms')}</a> · <a href="privacy.html" target="_blank" rel="noopener">${ft('privacy')}</a> · <a href="refunds.html" target="_blank" rel="noopener">${ft('refunds')}</a></p>`;
+  const legal = legalLinks('shop-legal');
   wallet.on(() => {
     const b = root.querySelector('.shop-bal');
     if (b) b.textContent = `🪙 ${wallet.tokens ?? '–'}`;
