@@ -16,6 +16,7 @@ import { Burst } from '../vfx/Burst';
 import { Snowfall } from '../vfx/Snowfall';
 import { SnowTrail } from '../vfx/SnowTrail';
 import { World } from '../world/World';
+import { Villagers } from '../world/Villagers';
 import { FollowCamera } from './FollowCamera';
 import { GameZone } from './GameZone';
 import { gameState } from './GameState';
@@ -54,6 +55,8 @@ export class Overworld implements OverworldContract {
   /** Time of day, 0..1 (0 = midnight, 0.5 = noon). */
   dayTime = START_TIME;
   fight!: SnowballFight;
+  /** Villagers strolling about (Recast navigation), loaded after the village. */
+  villagers!: Villagers;
   /** The Boxing Ring and the Sword Arena. */
   combat!: ArenaCombat;
   multiplayer: Multiplayer | null = null;
@@ -126,6 +129,10 @@ export class Overworld implements OverworldContract {
     this.world.scene.add(this.snow.points, this.fireworks.points, this.ornaments, this.trail.mesh);
     this.refreshOrnaments();
     this.engine.track(this.cam.camera);
+
+    this.villagers = new Villagers(this.world, q.villagers);
+    this.world.scene.add(this.villagers.group);
+    void this.villagers.start();
   }
 
   refreshOrnaments() {
@@ -210,6 +217,7 @@ export class Overworld implements OverworldContract {
     this.world.setTime(gameState.data.settings.dayNight ? this.dayTime : 0.5);
     this.world.update(dt, this.player.position, time);
     this.player.syncObject();
+    if (!this.paused) this.villagers.update(dt, this.player.position);
     this.cam.update(
       dt,
       active ? input : ({ look: { x: 0, y: 0 }, wheel: 0 } as Input),

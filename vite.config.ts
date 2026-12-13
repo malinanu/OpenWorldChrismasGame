@@ -77,6 +77,8 @@ export default defineConfig({
   // The game server (server/, port 3100) behind the same origin, as nginx does in production.
   server: { proxy: GAME_SERVER },
   preview: { proxy: GAME_SERVER },
+  // The navigation-mesh worker imports modules of its own.
+  worker: { format: 'es' },
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 2500,

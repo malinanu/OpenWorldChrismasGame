@@ -4,9 +4,9 @@ export type Quality = 'low' | 'medium' | 'high';
 
 /** Per-quality knobs. Phones default to 'medium', desktops to 'high' (see Save.ts). */
 export const QUALITY = {
-  low: { maxPixelRatio: 1, shadows: 0, snow: 2500, forest: 0.5, lights: 0 },
-  medium: { maxPixelRatio: 1.5, shadows: 1024, snow: 3500, forest: 0.75, lights: 2 },
-  high: { maxPixelRatio: 1.75, shadows: 2048, snow: 7000, forest: 1, lights: 4 },
+  low: { maxPixelRatio: 1, shadows: 0, snow: 2500, forest: 0.5, lights: 0, villagers: 3 },
+  medium: { maxPixelRatio: 1.5, shadows: 1024, snow: 3500, forest: 0.75, lights: 2, villagers: 6 },
+  high: { maxPixelRatio: 1.75, shadows: 2048, snow: 7000, forest: 1, lights: 4, villagers: 8 },
 } as const;
 
 /** Frame-time targets for automatic quality (seconds). */
