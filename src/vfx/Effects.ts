@@ -60,12 +60,13 @@ export class Effects {
   }
 
   /** Plays an effect at a point. Returns false when effects aren't ready (the caller's own particles still show). */
-  play(name: EffectName, at: THREE.Vector3, yaw = 0): boolean {
+  play(name: EffectName, at: THREE.Vector3, yaw = 0, scale = 1): boolean {
     this.warm();
     const e = this.effects.get(name);
     if (!this.ctx || !e?.isLoaded) return false;
     const h = this.ctx.play(e, at.x, at.y, at.z);
     h?.setRotation(0, yaw, 0);
+    if (scale !== 1) h?.setScale(scale, scale, scale);
     return !!h;
   }
 

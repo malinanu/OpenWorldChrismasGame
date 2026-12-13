@@ -39,6 +39,8 @@ export class SnowballFight {
   onBlockedThrow?: () => void;
   /** Fight zones: an animation name for our state messages ('guard'), or null for the usual. */
   animOverride?: () => string | null;
+  /** The airfield: while flying, our state is the plane's (null: on foot). */
+  stateOverride?: () => LocalState | null;
   private clips: THREE.AnimationClip[] = [];
   private throwAnim = 0;
   private roadHintAt = -Infinity;
@@ -100,6 +102,8 @@ export class SnowballFight {
 
   /** What we tell the server each tick. */
   localState(): LocalState {
+    const flying = this.stateOverride?.();
+    if (flying) return { ...flying, busy: this.busy() };
     const p = this.player.position;
     const a = this.animOverride?.() ?? (this.throwAnim > 0 ? 'throw' : !this.player.isGrounded ? 'jump' : this.player.speed > 7 ? 'run' : this.player.speed > 0.5 ? 'walk' : 'idle');
     return { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +this.player.facingAngle.toFixed(2), a, busy: this.busy() };

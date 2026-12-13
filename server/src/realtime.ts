@@ -22,6 +22,7 @@ import {
   type Weapon,
   weaponIndex,
 } from './arena.ts';
+import { AIM_SLACK, airTables, CEILING, DOWN_TIME, getPlane, HIT_SLACK, MUZZLE_SLACK, nearAirfield, noseDir, type Plane, planeIndex, REWIND, shotHits } from './air.ts';
 import type { Auth, User } from './auth.ts';
 import type { Progress } from './progress.ts';
 import type { Tokens } from './tokens.ts';
@@ -37,10 +38,16 @@ import type { Tokens } from './tokens.ts';
  * with a weapon, then swing at the others inside. The server checks reach, arc, cooldown, guard
  * and health; the clients only draw it.
  *
- * Client → server: {t:'state',x,y,z,yaw,a,busy} · {t:'throw',o:[x,y,z],v:[x,y,z]}
+ * The airfield (src/air.ts): a player on the apron can board a plane and fly. Shots are checked
+ * against the server's copy of every plane (including where each was a moment ago, which is what
+ * the shooter saw); hits land after the shell's flight time.
+ *
+ * Client → server: {t:'state',x,y,z,yaw,a,busy,pi?,ro?} · {t:'throw',o:[x,y,z],v:[x,y,z]}
  *                  · {t:'arena',a:'boxing'|'sword'|null,w} · {t:'attack'}
+ *                  · {t:'fly',p:planeId|null} · {t:'fire',o:[x,y,z],d:[x,y,z]} · {t:'crash'}
  * Server → client: welcome · join · leave · snap · throw · hit
  *                  · fighter · swing · melee · ko · respawn
+ *                  · pilot · shot · airhit · downed
  */
 
 export const ROOM_SIZE = 30;
@@ -66,6 +73,9 @@ interface PlayerState {
   /** In a mini-game: shown as busy and can't be hit. */
   busy: boolean;
   at: number;
+  /** Flying: the nose's pitch and the wings' roll (radians). */
+  pitch: number;
+  roll: number;
 }
 
 interface Conn {
@@ -88,6 +98,17 @@ interface Conn {
   lives: number;
   /** Waiting for the token payment to go through (no second join meanwhile). */
   paying: boolean;
+  /** The airfield: the plane being flown, its health, the last shot, and shot down until. */
+  plane: Plane | null;
+  php: number;
+  lastShot: number;
+  downUntil: number;
+  /** Counts flights, so a shell fired at an earlier flight doesn't hit the next one. */
+  sortie: number;
+  /** Who hit this plane last and when (a crash while being chased counts for them). */
+  lastHitBy: { c: Conn; at: number } | null;
+  /** Recent positions (flying), to test shots against where a plane was a moment ago. */
+  trail: { x: number; y: number; z: number; at: number }[];
 }
 
 interface Ball {
@@ -187,10 +208,10 @@ export class Realtime {
       old.ws.close(4000, 'replaced');
     }
     const room = this.rooms.find((r) => r.players.size < ROOM_SIZE) ?? this.newRoom();
-    const conn: Conn = { ws, user, room, state: null, lastThrow: 0, alive: true, arena: null, weapon: null, hp: MAX_HP, lastAttack: 0, lastHurt: 0, koUntil: 0, shieldUntil: 0, swings: 0, lives: 0, paying: false };
+    const conn: Conn = { ws, user, room, state: null, lastThrow: 0, alive: true, arena: null, weapon: null, hp: MAX_HP, lastAttack: 0, lastHurt: 0, koUntil: 0, shieldUntil: 0, swings: 0, lives: 0, paying: false, plane: null, php: 0, lastShot: 0, downUntil: 0, sortie: 0, lastHitBy: null, trail: [] };
     room.players.set(user.id, conn);
     this.byUser.set(user.id, conn);
-    this.send(conn, { t: 'welcome', id: user.id, room: room.id, players: [...room.players.values()].map((c) => profile(c.user)), fight: fightTables() });
+    this.send(conn, { t: 'welcome', id: user.id, room: room.id, players: [...room.players.values()].map((c) => profile(c.user)), fight: fightTables(), air: airTables() });
     this.broadcast(room, { t: 'join', p: profile(user) }, user.id);
 
     ws.on('message', (data, isBinary) => {
@@ -205,6 +226,9 @@ export class Realtime {
       else if (msg.t === 'throw') this.onThrow(conn, msg);
       else if (msg.t === 'arena') void this.onArena(conn, msg).catch(() => this.send(conn, { t: 'arena_err', code: 'server' }));
       else if (msg.t === 'attack') this.onAttack(conn);
+      else if (msg.t === 'fly') this.onFly(conn, msg);
+      else if (msg.t === 'fire') this.onFire(conn, msg);
+      else if (msg.t === 'crash') this.onCrash(conn);
     });
     ws.on('pong', () => (conn.alive = true));
     ws.on('close', () => this.byUser.get(user.id) === conn && this.leave(conn));
@@ -243,13 +267,22 @@ export class Realtime {
     const { x, y, z, yaw } = m;
     if (!finite(x, y, z, yaw)) return;
     const [px, py, pz] = [x as number, y as number, z as number];
-    if (Math.abs(px) > 300 || Math.abs(pz) > 300 || py < -30 || py > 120) return;
+    const plane = c.plane;
+    if (Math.abs(px) > 300 || Math.abs(pz) > 300 || py < -30 || py > (plane ? CEILING + 20 : 120)) return;
     const now = clock();
     const prev = c.state;
-    // Faster than anyone can run means a modified client; ignore it (a long gap allows a respawn).
-    if (prev && now - prev.at < 3 && Math.hypot(px - prev.x, pz - prev.z) > MAX_RUN_SPEED * (now - prev.at) + 4) return;
+    // Faster than anyone can run (or the plane can fly) means a modified client; ignore it (a long gap allows a respawn).
+    if (prev && now - prev.at < 3) {
+      const moved = plane ? Math.hypot(px - prev.x, py - prev.y, pz - prev.z) : Math.hypot(px - prev.x, pz - prev.z);
+      if (moved > (plane ? plane.maxSpeed * 1.4 : MAX_RUN_SPEED) * (now - prev.at) + (plane ? 8 : 4)) return;
+    }
     const a = typeof m.a === 'string' && ANIMS.has(m.a) ? m.a : 'idle';
-    c.state = { x: px, y: py, z: pz, yaw: yaw as number, a, busy: m.busy === true, at: now };
+    const angle = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(-Math.PI, Math.min(Math.PI, v)) : 0);
+    c.state = { x: px, y: py, z: pz, yaw: yaw as number, a, busy: m.busy === true, at: now, pitch: plane ? angle(m.pi) : 0, roll: plane ? angle(m.ro) : 0 };
+    if (plane) {
+      c.trail.push({ x: px, y: py, z: pz, at: now });
+      if (c.trail.length > 10) c.trail.shift();
+    }
   }
 
   private onThrow(c: Conn, m: Record<string, unknown>) {
@@ -258,7 +291,7 @@ export class Realtime {
     if (!Array.isArray(o) || !Array.isArray(v) || o.length !== 3 || v.length !== 3 || !finite(...o, ...v)) return;
     const s = c.state;
     const now = clock();
-    if (!s || s.busy || c.arena || now - c.lastThrow < THROW_COOLDOWN) return;
+    if (!s || s.busy || c.arena || c.plane || now - c.lastThrow < THROW_COOLDOWN) return;
     // The ball must start at the thrower's hand and not be faster than an arm can throw.
     if (Math.hypot(o[0] - s.x, o[2] - s.z) > 2.5 || o[1] - s.y < -0.5 || o[1] - s.y > 3) return;
     if (Math.hypot(v[0], v[1], v[2]) > MAX_THROW_SPEED) return;
@@ -279,7 +312,7 @@ export class Realtime {
     const arena = getArena(m.a);
     const weapon = getWeapon(m.w);
     const s = c.state;
-    if (!arena || !weapon || weapon.arena !== arena.id || !s || s.busy || c.paying) return;
+    if (!arena || !weapon || weapon.arena !== arena.id || !s || s.busy || c.paying || c.plane) return;
     if (!insideArena(arena, s.x, s.z, 1)) return;
     if (c.arena) return; // already fighting: leave first
     const cost = fightCost(weapon);
@@ -408,6 +441,114 @@ export class Realtime {
     this.broadcast(c.room, { t: 'respawn', id: c.user.id, at: [r2(best[0]), r2(best[1])], yaw: r2(Math.atan2(arena.x - best[0], arena.z - best[1])) });
   }
 
+  // ---------------------------------------------------------------- the airfield
+
+  /** Board a plane on the apron (`p`: its id), or climb out after landing (`p: null`). */
+  private onFly(c: Conn, m: Record<string, unknown>) {
+    const now = clock();
+    const s = c.state;
+    if (m.p === null || m.p === undefined) {
+      if (!c.plane) return;
+      c.plane = null;
+      c.trail = [];
+      this.broadcast(c.room, { t: 'pilot', id: c.user.id, p: null });
+      return;
+    }
+    const plane = getPlane(m.p);
+    if (!plane || !s || s.busy || c.arena || c.plane || c.downUntil > now || !nearAirfield(s.x, s.z, 3)) return;
+    c.plane = plane;
+    c.php = plane.hp;
+    c.lastShot = 0;
+    c.sortie++;
+    c.lastHitBy = null;
+    c.trail = [];
+    s.at = 0; // the client moves the player to the runway: not a cheat
+    this.broadcast(c.room, { t: 'pilot', id: c.user.id, p: plane.id, hp: plane.hp });
+  }
+
+  /** One shot along `d` from `o`. Checked against where the shooter is, then against every other plane. */
+  private onFire(c: Conn, m: Record<string, unknown>) {
+    const o = m.o as number[];
+    const d = m.d as number[];
+    const s = c.state;
+    const plane = c.plane;
+    const now = clock();
+    if (!plane || !s || c.downUntil > now || !Array.isArray(o) || !Array.isArray(d) || o.length !== 3 || d.length !== 3 || !finite(...o, ...d)) return;
+    if (now - c.lastShot < plane.interval * 0.8) return;
+    const len = Math.hypot(d[0], d[1], d[2]);
+    if (len < 0.9 || len > 1.1) return;
+    const dir = d.map((v) => v / len);
+    // From the plane's guns (where it should be by now), roughly along its nose.
+    const [ex, ey, ez] = this.seenAt(c, now)[0];
+    if (Math.hypot(o[0] - ex, o[1] - ey, o[2] - ez) > MUZZLE_SLACK) return;
+    const nose = noseDir(s.yaw, s.pitch);
+    if (dir[0] * nose[0] + dir[1] * nose[1] + dir[2] * nose[2] < Math.cos((AIM_SLACK * Math.PI) / 180)) return;
+    c.lastShot = now;
+    this.broadcast(c.room, { t: 'shot', id: c.user.id, o: o.map(r2), d: dir.map((v) => Math.round(v * 1000) / 1000) }, c.user.id);
+    // The nearest plane on the shot's line, where it is now or where the shooter saw it.
+    let best: { target: Conn; along: number; at: number[] } | null = null;
+    for (const target of c.room.players.values()) {
+      const tp = target.plane;
+      const ts = target.state;
+      if (target === c || !tp || !ts || target.downUntil > now) continue;
+      for (const at of this.seenAt(target, now)) {
+        const along = shotHits(o, dir, at, tp.hitRadius + HIT_SLACK, plane.range);
+        if (along !== null && (!best || along < best.along)) best = { target, along, at };
+      }
+    }
+    if (!best) return;
+    const { target, along } = best;
+    const sortie = target.sortie;
+    const hitAt = [o[0] + dir[0] * along, o[1] + dir[1] * along, o[2] + dir[2] * along];
+    // The shell takes a moment to get there.
+    setTimeout(() => {
+      if (target.sortie !== sortie || !target.plane || target.downUntil > clock() || c.room.players.get(target.user.id) !== target) return;
+      this.airHit(c, target, plane, hitAt);
+    }, (along / plane.shellSpeed) * 1000).unref();
+  }
+
+  /** Where a plane is now (from its last two positions) and where it was REWIND seconds ago. */
+  private seenAt(c: Conn, now: number): number[][] {
+    const s = c.state!;
+    const t = c.trail;
+    const out: number[][] = [];
+    if (t.length >= 2) {
+      const [a, b] = [t[t.length - 2], t[t.length - 1]];
+      const k = Math.min(0.3, now - b.at) / Math.max(0.02, b.at - a.at);
+      out.push([b.x + (b.x - a.x) * k, b.y + (b.y - a.y) * k, b.z + (b.z - a.z) * k]);
+      const past = t.reduce((p, q) => (Math.abs(q.at - (now - REWIND)) < Math.abs(p.at - (now - REWIND)) ? q : p));
+      out.push([past.x, past.y, past.z]);
+    } else out.push([s.x, s.y, s.z]);
+    return out;
+  }
+
+  private airHit(from: Conn, to: Conn, plane: Plane, at: number[]) {
+    to.php = Math.max(0, to.php - plane.damage);
+    to.lastHitBy = { c: from, at: clock() };
+    this.broadcast(to.room, { t: 'airhit', from: from.user.id, to: to.user.id, d: plane.damage, hp: Math.round(to.php), at: at.map(r2) });
+    if (to.php <= 0) this.downed(to, from);
+  }
+
+  /** Flew into the ground or a house. If someone hit them in the last few seconds, it's their win. */
+  private onCrash(c: Conn) {
+    if (!c.plane) return;
+    const by = c.lastHitBy && clock() - c.lastHitBy.at < 6 && c.room.players.get(c.lastHitBy.c.user.id) === c.lastHitBy.c ? c.lastHitBy.c : null;
+    this.downed(c, by, true);
+  }
+
+  private downed(c: Conn, by: Conn | null, crash = false) {
+    const s = c.state;
+    const plane = c.plane;
+    if (!plane) return;
+    c.plane = null;
+    c.php = 0;
+    c.trail = [];
+    c.lastHitBy = null;
+    c.downUntil = clock() + DOWN_TIME;
+    if (s) s.at = 0; // they walk back in at the airfield: not a cheat
+    this.broadcast(c.room, { t: 'downed', id: c.user.id, by: by?.user.id ?? null, p: plane.id, crash: crash ? 1 : 0, at: s ? [r2(s.x), r2(s.y), r2(s.z)] : null });
+  }
+
   // ---------------------------------------------------------------- simulation
 
   private simulate(dt: number) {
@@ -422,7 +563,7 @@ export class Realtime {
         if (b.age > BALL_LIFE || b.p[1] < floor) return false;
         for (const target of room.players.values()) {
           const s = target.state;
-          if (target === b.from || !s || s.busy || target.arena) continue; // fighters aren't hit by snowballs
+          if (target === b.from || !s || s.busy || target.arena || target.plane) continue; // fighters and pilots aren't hit by snowballs
           // Distance from the ball to the player's vertical capsule.
           const cy = Math.min(Math.max(b.p[1], s.y + 0.2), s.y + 1.7);
           if (Math.hypot(b.p[0] - s.x, b.p[1] - cy, b.p[2] - s.z) < BODY_RADIUS + BALL_RADIUS) {
@@ -443,8 +584,9 @@ export class Realtime {
         .map((c) => {
           const s = c.state!;
           // After the old fields: arena (0 = none), weapon (0 = none), health. A knocked-out fighter shows as 'ko'.
+          // Then the airfield: plane (0 = on foot), pitch, roll and the plane's health.
           const ko = c.arena !== null && c.hp <= 0;
-          return [c.user.id, r2(s.x), r2(s.y), r2(s.z), r2(s.yaw), ko ? 'ko' : s.a, s.busy ? 1 : 0, arenaIndex(c.arena), weaponIndex(c.weapon), Math.round(c.hp)];
+          return [c.user.id, r2(s.x), r2(s.y), r2(s.z), r2(s.yaw), ko ? 'ko' : s.a, s.busy ? 1 : 0, arenaIndex(c.arena), weaponIndex(c.weapon), Math.round(c.hp), planeIndex(c.plane), r2(s.pitch), r2(s.roll), Math.round(c.php)];
         });
       if (p.length) this.broadcast(room, { t: 'snap', p });
     }

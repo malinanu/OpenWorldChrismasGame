@@ -4,6 +4,8 @@
 import { readFileSync } from 'node:fs';
 import * as server from '../server/src/arena.ts';
 import * as client from '../src/fight/weapons.ts';
+import * as serverAir from '../server/src/air.ts';
+import * as clientAir from '../src/air/planes.ts';
 
 const world = JSON.parse(readFileSync('public/world/frostvale.json', 'utf8'));
 let problems = 0;
@@ -22,5 +24,14 @@ for (const a of client.ARENAS) {
   const flat = world.flats.find((f) => Math.hypot(f.x - a.x, f.z - a.z) < 1);
   if (!flat || flat.r < a.r + 3) (console.log(`arena ${a.id} needs a level ground circle (flats) of radius ≥ ${a.r + 3}`), problems++);
 }
-console.log(problems ? `${problems} problem(s)` : `fight tables OK: ${client.WEAPONS.length} weapons, ${client.ARENAS.length} arenas`);
+// The airfield: the same aircraft on both sides, a look for each, and level ground under the apron and runway.
+same('planes', serverAir.PLANES, clientAir.PLANES);
+same('airfield', serverAir.AIRFIELD, clientAir.AIRFIELD);
+same('air numbers', [serverAir.CEILING, serverAir.SKY_EDGE, serverAir.DOWN_TIME], [clientAir.CEILING, clientAir.SKY_EDGE, clientAir.DOWN_TIME]);
+for (const p of clientAir.PLANES) if (!clientAir.LOOKS[p.id]) (console.log(`no look (model, seat, guns) for plane ${p.id}`), problems++);
+const af = clientAir.AIRFIELD;
+if (!world.flats.some((f) => Math.hypot(f.x - af.x, f.z - af.z) < 1 && f.r >= af.r)) (console.log(`the apron needs a level ground circle of radius ≥ ${af.r}`), problems++);
+for (let z = af.runwayZ[0]; z <= af.runwayZ[1]; z += 5)
+  if (!world.flats.some((f) => Math.hypot(f.x - af.runwayX, f.z - z) < f.r - 6)) (console.log(`the runway at z=${z} is not on level ground`), problems++);
+console.log(problems ? `${problems} problem(s)` : `fight tables OK: ${client.WEAPONS.length} weapons, ${client.ARENAS.length} arenas, ${clientAir.PLANES.length} aircraft`);
 process.exit(problems ? 1 : 0);

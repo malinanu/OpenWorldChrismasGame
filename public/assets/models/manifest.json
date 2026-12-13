@@ -5,6 +5,7 @@
     "pirate_balloon.glb"
   ],
   "animations": [
+    "Frostvale_Air.glb",
     "Frostvale_Clips.glb",
     "Frostvale_Combat.glb",
     "Rig_Medium_General.glb",

@@ -535,3 +535,36 @@ body.is-touch .profile-badge .pf-tok { position: absolute; right: -4px; bottom: 
 .pp-page .row button.ghost { color: #1d3a66; box-shadow: inset 0 0 0 2px #b9ad95; background: transparent; }
 .paypal-buttons { margin: 10px auto 0; max-width: 340px; min-height: 48px; }
 .pay-err.ok { color: #2a8a3e; font-weight: 700; font-size: 1rem; text-align: center; }
+
+/* ---------- The airfield: flying ---------- */
+.tbtn.afire, .tbtn.aboost { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; transition: opacity 0.2s, transform 0.2s, visibility 0.2s; }
+.tbtn.afire { width: 84px; height: 84px; right: calc(32px + var(--safe-r)); bottom: calc(108px + var(--safe-b));
+  background: radial-gradient(circle at 50% 28%, #ffb37a 0%, #f06a2a 50%, #b23a12 100%); border: 3px solid #ffe2c4; box-shadow: 0 5px 0 #7a2408, 0 8px 14px rgba(0,0,0,0.3); }
+.tbtn.aboost { width: 62px; height: 62px; right: calc(128px + var(--safe-r)); bottom: calc(150px + var(--safe-b));
+  background: radial-gradient(circle at 50% 28%, #b9dcff 0%, #4f8fd6 55%, #2a5a99 100%); border: 3px solid #e2f0ff; box-shadow: 0 5px 0 #1d3a66, 0 8px 14px rgba(0,0,0,0.3); }
+.tbtn.afire .ico { font-size: 1.6rem; line-height: 1; }
+.tbtn.aboost .ico { font-size: 1.2rem; line-height: 1; }
+.tbtn.afire span:last-child, .tbtn.aboost span:last-child { font-size: 0.58rem; letter-spacing: 0.06em; font-weight: 800; }
+.tbtn.afire.down, .tbtn.aboost.down { transform: translateY(4px) scale(0.95); }
+.tbtn.afire.off, .tbtn.aboost.off { opacity: 0; visibility: hidden; transform: scale(0.6); pointer-events: none; }
+.touch-ui.flying .tbtn.jump, .touch-ui.flying .tbtn.throw, .touch-ui.flying .tbtn.attack, .touch-ui.flying .tbtn.guard { display: none; }
+@media (max-height: 500px) {
+  .tbtn.afire { right: calc(40px + var(--safe-r)); bottom: calc(52px + var(--safe-b)); }
+  .tbtn.aboost { right: calc(136px + var(--safe-r)); bottom: calc(70px + var(--safe-b)); }
+}
+#ui.flying .tracker, #ui.flying .profile-badge, #ui.flying .hint { display: none; }
+/* The gunsight: where the guns' shots meet, a little ahead of the nose. */
+.air-reticle { position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; pointer-events: none; z-index: 3;
+  border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.25), inset 0 0 0 1px rgba(0,0,0,0.2); }
+.air-reticle::before, .air-reticle::after { content: ''; position: absolute; background: rgba(255,255,255,0.9); box-shadow: 0 0 0 1px rgba(0,0,0,0.2); }
+.air-reticle::before { left: 50%; top: -9px; bottom: -9px; width: 2px; margin-left: -1px; }
+.air-reticle::after { top: 50%; left: -9px; right: -9px; height: 2px; margin-top: -1px; }
+.air-reticle.lock { border-color: #ff5a5a; }
+.air-reticle.lock::before, .air-reticle.lock::after { background: #ff5a5a; }
+.air-reticle.hidden { display: none; }
+.gamebar .fa-num { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 4.5em; display: inline-block; }
+.gamebar .fa-warn { color: #ffd25a; font-weight: 700; }
+/* Phones in the air: keep the flight bar clear of the map and settings buttons. */
+body.is-touch #ui.flying .gamebar { max-width: calc(100vw - 2 * (var(--gap) + 156px) - var(--safe-l) - var(--safe-r)); font-size: 0.9rem; gap: 2px 12px; padding: 4px 12px; }
+body.is-touch #ui.flying .gamebar .fb-hp { width: 96px; }
+body.is-touch #ui.flying .gamebar .log { font-size: 0.8rem; }

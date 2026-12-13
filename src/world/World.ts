@@ -8,6 +8,7 @@ import { Lighting } from './Lighting';
 import { MINI_GAMES } from '../minigames/registry';
 import { arenaProps, buildArenas, type ArenaSite } from '../fight/Arena';
 import { ft } from '../fight/strings';
+import { at } from '../air/strings';
 import { ARENA_EMOJI, ARENAS, type ArenaDef } from '../fight/weapons';
 import { buildSignposts, Roads, type RoadDef, type Signpost } from './Roads';
 import { applyNightLight, createSnowGroundMaterial, type NightLightUniforms } from './SnowGround';
@@ -142,7 +143,7 @@ export class World {
     const signs = this.roads.signposts;
     // The names are baked into a texture, so the Sinhala/Tamil font must be there first.
     await fontsReady();
-    const signLabel = (to: Signpost['to']) => (to in MINI_GAMES ? `${MINI_GAMES[to as MiniGameId].emoji} ${MINI_GAMES[to as MiniGameId].title}` : `${ARENA_EMOJI[to as ArenaDef['id']]} ${ft(`arena_${to as ArenaDef['id']}`)}`);
+    const signLabel = (to: Signpost['to']) => (to === 'airfield' ? `✈️ ${at('airfield')}` : to in MINI_GAMES ? `${MINI_GAMES[to as MiniGameId].emoji} ${MINI_GAMES[to as MiniGameId].title}` : `${ARENA_EMOJI[to as ArenaDef['id']]} ${ft(`arena_${to as ArenaDef['id']}`)}`);
     this.scene.add(buildSignposts(signs, signs.map((s) => signLabel(s.to)), (x, z) => this.groundY(x, z)));
     // The fight arenas: their own meshes and colliders, plus lanterns, walls and torches as props.
     const arenaDefs = d.arenas ?? ARENAS;

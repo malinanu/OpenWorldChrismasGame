@@ -25,7 +25,7 @@ const ANIM: Record<string, string> = {
 };
 
 /** A small health bar that floats above a fighter's name. */
-function hpBar(): { sprite: THREE.Sprite; draw: (hp: number, max: number) => void } {
+export function hpBar(): { sprite: THREE.Sprite; draw: (hp: number, max: number) => void } {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 20;
@@ -52,7 +52,7 @@ function hpBar(): { sprite: THREE.Sprite; draw: (hp: number, max: number) => voi
 }
 
 /** A name tag that always faces the camera and stays readable at any distance. */
-function nameTag(text: string): THREE.Sprite {
+export function nameTag(text: string): THREE.Sprite {
   const c = document.createElement('canvas');
   const g = c.getContext('2d')!;
   const font = `bold 44px ${FONT_STACK}`;
@@ -103,6 +103,8 @@ export class RemotePlayer {
   private skipFrame = false;
   private animDt = 0;
   name = '';
+  /** Flying (their plane is drawn instead) or just shot down: keep the walking character hidden. */
+  hidden = false;
 
   constructor(
     private readonly clips: THREE.AnimationClip[],
@@ -245,7 +247,7 @@ export class RemotePlayer {
     // Busy players are inside a mini-game, not in the village. Far-away players aren't drawn or
     // animated at all; distant ones animate at half rate, without shadows, name tags or HP bars.
     const dist = viewer ? Math.hypot(this.object.position.x - viewer.x, this.object.position.z - viewer.z) : 0;
-    this.object.visible = !b.busy && !!this.model && dist < HIDE_BEYOND;
+    this.object.visible = !b.busy && !this.hidden && !!this.model && dist < HIDE_BEYOND;
     if (!this.object.visible) return;
     const near = dist < SHADOW_WITHIN;
     if (near !== this.shadows && this.model) {

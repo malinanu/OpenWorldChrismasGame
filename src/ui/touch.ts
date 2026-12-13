@@ -1,6 +1,7 @@
 import { haptic, type Input } from '../core/Input';
 import { t } from '../i18n/ui';
 import { ft } from '../fight/strings';
+import { at } from '../air/strings';
 
 const STICK_RADIUS = 56;
 
@@ -24,6 +25,9 @@ export class TouchControls {
   private attack: HTMLButtonElement;
   private guard: HTMLButtonElement;
   private fightMode = false;
+  private afire: HTMLButtonElement;
+  private aboost: HTMLButtonElement;
+  private flyMode = false;
   private base = el('stick-base idle', '<div class="stick-knob"></div>');
   private knob: HTMLDivElement;
   private stickId: number | null = null;
@@ -71,6 +75,30 @@ export class TouchControls {
     attack.addEventListener('pointerleave', () => attack.classList.remove('down'));
     this.attack = attack;
     this.guard = guard;
+    // Flying: hold FIRE to shoot, hold BOOST for full throttle; the stick steers.
+    const held = (b: HTMLButtonElement, action: 'fire' | 'sprint') => {
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        b.setPointerCapture(e.pointerId);
+        input.hold(action, true);
+        haptic(8);
+        b.classList.add('down');
+      });
+      for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        b.addEventListener(ev, () => {
+          input.hold(action, false);
+          b.classList.remove('down');
+        });
+      }
+    };
+    const afire = this.button('tbtn afire off', '', at('fire'));
+    afire.innerHTML = `<span class="ico">🎯</span><span>${at('fire')}</span>`;
+    held(afire, 'fire');
+    const aboost = this.button('tbtn aboost off', '', at('boost'));
+    aboost.innerHTML = `<span class="ico">🚀</span><span>${at('boost')}</span>`;
+    held(aboost, 'sprint');
+    this.afire = afire;
+    this.aboost = aboost;
     const map = this.button('tbtn small tb-map', '🗺️', t('mapAria'));
     const pause = this.button('tbtn small tb-pause', '⚙️', t('settingsAria'));
     jump.addEventListener('pointerdown', (e) => {
@@ -83,7 +111,7 @@ export class TouchControls {
     map.addEventListener('click', () => input.tap('map'));
     pause.addEventListener('click', () => input.tap('pause'));
     this.stickZone.append(this.base);
-    this.root.append(this.stickZone, this.lookZone, jump, snow, attack, guard, map, pause);
+    this.root.append(this.stickZone, this.lookZone, jump, snow, attack, guard, afire, aboost, map, pause);
     // Underneath the rest of the HUD, so prompts, cards and the map receive taps first.
     parent.prepend(this.root);
 
@@ -115,6 +143,21 @@ export class TouchControls {
       b.setAttribute('aria-hidden', String(!on));
     }
     if (on) this.setThrowReady(false);
+  }
+
+  /** Flying: FIRE and BOOST instead of jumping and snowballs. */
+  setFlyMode(on: boolean) {
+    if (on === this.flyMode) return;
+    this.flyMode = on;
+    this.root.classList.toggle('flying', on);
+    for (const b of [this.afire, this.aboost]) {
+      b.classList.toggle('off', !on);
+      b.setAttribute('aria-hidden', String(!on));
+    }
+    if (!on) {
+      this.input.hold('fire', false);
+      this.input.hold('sprint', false);
+    }
   }
 
   /** Throwing needs snow underfoot: the button hides on the cobbled roads (and in a fight). */

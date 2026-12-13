@@ -212,7 +212,7 @@ const pitFloor = () =>
   );
 
 /** A wooden board with the arena's name, for the arch over its gate. */
-function signTexture(text: string) {
+export function signTexture(text: string) {
   return canvasTexture(512, (g, s) => {
     g.clearRect(0, 0, s, s);
     const y0 = s * 0.3;

@@ -15,7 +15,8 @@ export type Sfx =
   | 'catch' | 'munch' | 'powerup' | 'magic' | 'rotate' | 'whistle' | 'deliver' | 'crash'
   | 'pick' | 'build' | 'blueprint' | 'chest' | 'spotted'
   | 'dice' | 'hop' | 'gift' | 'star' | 'fanfare' | 'fail' | 'firework'
-  | 'whoosh' | 'punch' | 'slash' | 'clang' | 'ko' | 'bellRing';
+  | 'whoosh' | 'punch' | 'slash' | 'clang' | 'ko' | 'bellRing'
+  | 'gun' | 'cannon' | 'clank' | 'explode' | 'pop' | 'warn';
 
 const NOTE: Record<string, number> = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
 const midi = (n: string) => {
@@ -321,7 +322,7 @@ class AudioEngine {
     src.stop(t + dur + 0.05);
   }
 
-  private tone(f: number, t: number, dur: number, vol: number, type: OscillatorType = 'sine', glideTo?: number) {
+  private tone(f: number, t: number, dur: number, vol: number, type: OscillatorType = 'sine', glideTo?: number, out: AudioNode = this.sfxBus) {
     const ctx = this.ctx!;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -329,19 +330,95 @@ class AudioEngine {
     o.frequency.setValueAtTime(f, t);
     if (glideTo) o.frequency.exponentialRampToValueAtTime(glideTo, t + dur);
     this.env(g, t, vol, 0.005, dur);
-    o.connect(g).connect(this.sfxBus);
+    o.connect(g).connect(out);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
 
   // ---------------------------------------------------------------- sound effects
 
-  /** Play a one-shot. `pitch` scales frequency (e.g. rising pitch for catch streaks). */
-  sfx(name: Sfx, pitch = 1) {
+  // ---------------------------------------------------------------- aircraft engine
+
+  private engine: { osc: OscillatorNode[]; filter: BiquadFilterNode; gain: GainNode; wind: GainNode; windFilter: BiquadFilterNode; src: AudioBufferSourceNode; hz: number } | null = null;
+
+  /** Start the looping engine drone (`hz`: its idle pitch). */
+  engineStart(hz: number) {
     const ctx = this.ctx;
-    if (!ctx || !this.sfxOn) return;
+    if (!ctx) return;
+    this.engineStop();
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 600;
+    filter.Q.value = 2;
+    const osc = (['sawtooth', 'square', 'sawtooth'] as OscillatorType[]).map((type, i) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = hz * [1, 0.5, 1.012][i];
+      const g = ctx.createGain();
+      g.gain.value = [0.5, 0.35, 0.3][i];
+      o.connect(g).connect(filter);
+      o.start();
+      return o;
+    });
+    filter.connect(gain).connect(this.sfxBus);
+    // Rushing air, louder with speed.
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.value = 700;
+    windFilter.Q.value = 0.7;
+    const wind = ctx.createGain();
+    wind.gain.value = 0.0001;
+    src.connect(windFilter).connect(wind).connect(this.sfxBus);
+    src.start();
+    this.engine = { osc, filter, gain, wind, windFilter, src, hz };
+  }
+
+  /** `rpm` 0..1 (throttle), `speed` 0..1 (wind), `vol` overall level. */
+  engineSet(rpm: number, speed: number, vol = 1) {
+    const e = this.engine;
+    const ctx = this.ctx;
+    if (!e || !ctx) return;
+    const t = ctx.currentTime;
+    const f = e.hz * (0.75 + rpm * 0.9);
+    e.osc.forEach((o, i) => o.frequency.setTargetAtTime(f * [1, 0.5, 1.012][i], t, 0.15));
+    e.filter.frequency.setTargetAtTime(500 + rpm * 1400, t, 0.2);
+    e.gain.gain.setTargetAtTime(Math.max(0.0001, (0.05 + rpm * 0.07) * vol), t, 0.2);
+    e.wind.gain.setTargetAtTime(Math.max(0.0001, speed * speed * 0.16 * vol), t, 0.3);
+    e.windFilter.frequency.setTargetAtTime(500 + speed * 900, t, 0.3);
+  }
+
+  engineStop() {
+    const e = this.engine;
+    if (!e || !this.ctx) return;
+    this.engine = null;
+    const t = this.ctx.currentTime;
+    e.gain.gain.setTargetAtTime(0.0001, t, 0.15);
+    e.wind.gain.setTargetAtTime(0.0001, t, 0.15);
+    for (const o of e.osc) o.stop(t + 0.8);
+    e.src.stop(t + 0.8);
+  }
+
+  /**
+   * Play a one-shot. `pitch` scales frequency (e.g. rising pitch for catch streaks); `vol`
+   * scales loudness (far-away sounds are quieter).
+   */
+  sfx(name: Sfx, pitch = 1, vol = 1) {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxOn || vol < 0.02) return;
     const t = ctx.currentTime + 0.005;
-    const out = this.sfxBus;
+    let out: AudioNode = this.sfxBus;
+    if (vol !== 1) {
+      const g = ctx.createGain();
+      g.gain.value = vol;
+      g.connect(this.sfxBus);
+      out = g;
+      setTimeout(() => g.disconnect(), 4000);
+    }
     const p = pitch;
     switch (name) {
       case 'click': this.tone(880 * p, t, 0.05, 0.12, 'triangle'); break;
@@ -453,6 +530,31 @@ class AudioEngine {
       case 'firework':
         this.noiseHit(t, 0.5, 'highpass', 1500, 0.12, out, 400);
         this.noiseHit(t + 0.4, 0.8, 'lowpass', 2500, 0.3, out, 200);
+        break;
+      case 'gun':
+        this.noiseHit(t, 0.07, 'bandpass', 1800 * p, 0.32, out, 500, 1.5);
+        this.tone(160 * p, t, 0.06, 0.12, 'square', 70, out);
+        break;
+      case 'cannon':
+        this.noiseHit(t, 0.9, 'lowpass', 1400, 0.55, out, 120);
+        this.tone(70, t, 0.6, 0.4, 'sine', 32, out);
+        break;
+      case 'clank':
+        this.noiseHit(t, 0.12, 'bandpass', 2600 * p, 0.3, out, undefined, 8);
+        this.tone(1300 * p, t, 0.15, 0.08, 'triangle', 900 * p, out);
+        break;
+      case 'explode':
+        this.noiseHit(t, 1.6, 'lowpass', 2400, 0.7, out, 80);
+        this.noiseHit(t + 0.05, 0.5, 'bandpass', 900, 0.3, out, 200, 1);
+        this.tone(60, t, 1.1, 0.45, 'sine', 25, out);
+        break;
+      case 'pop':
+        this.noiseHit(t, 0.12, 'highpass', 1800, 0.3, out, 5000);
+        [79, 84, 88].forEach((m, i) => this.bell(hz(m) * p, t + 0.05 + i * 0.05, 0.5, 0.12, out));
+        break;
+      case 'warn':
+        this.tone(880, t, 0.12, 0.1, 'square', undefined, out);
+        this.tone(880, t + 0.2, 0.12, 0.1, 'square', undefined, out);
         break;
     }
   }

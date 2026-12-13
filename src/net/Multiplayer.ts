@@ -1,5 +1,6 @@
 import { api } from './api';
 import { setFightTables } from '../fight/weapons';
+import { setAirTables } from '../air/planes';
 
 /** Server physics for snowballs (server/src/realtime.ts) — the client draws the same arcs. */
 export const SNOW_GRAVITY = 20;
@@ -23,6 +24,20 @@ export interface Snapshot {
   arena: number;
   weapon: number;
   hp: number;
+  /** The airfield: plane (1-based; 0 = on foot), nose pitch, roll and the plane's health. */
+  plane: number;
+  pitch: number;
+  roll: number;
+  php: number;
+}
+
+/** A hit on a plane, decided by the server. */
+export interface AirHit {
+  from: number;
+  to: number;
+  d: number;
+  hp: number;
+  at: [number, number, number];
 }
 
 /** A hit in a fight zone, decided by the server. */
@@ -46,6 +61,9 @@ export interface LocalState {
   yaw: number;
   a: string;
   busy: boolean;
+  /** Flying: nose pitch and roll. */
+  pi?: number;
+  ro?: number;
 }
 
 type Events = {
@@ -64,6 +82,13 @@ type Events = {
   tokens: (n: number) => void;
   /** The server refused to let us fight (e.g. not enough tokens). */
   arenaError: (m: { code: string; need?: number; have?: number }) => void;
+  /** Someone took off (`p`: their plane) or climbed out (`p: null`). */
+  pilot: (id: number, p: string | null) => void;
+  /** Someone else fired (we draw the tracer). */
+  shot: (id: number, o: number[], d: number[]) => void;
+  airhit: (m: AirHit) => void;
+  /** A plane went down: shot down (`by`) or crashed. */
+  downed: (m: { id: number; by: number | null; p: string; crash: number; at: [number, number, number] | null }) => void;
 };
 
 /**
@@ -79,7 +104,7 @@ export class Multiplayer {
   private closed = false;
   private sendTimer = 0;
   private listeners: { [K in keyof Events]: Events[K][] } = {
-    join: [], leave: [], throw: [], hit: [], status: [], fighter: [], swing: [], melee: [], ko: [], respawn: [], tokens: [], arenaError: [],
+    join: [], leave: [], throw: [], hit: [], status: [], fighter: [], swing: [], melee: [], ko: [], respawn: [], tokens: [], arenaError: [], pilot: [], shot: [], airhit: [], downed: [],
   };
   connected = false;
 
@@ -146,6 +171,24 @@ export class Multiplayer {
     this.send({ t: 'attack' });
   }
 
+  /** Board a plane at the airfield, or climb out (`null`). */
+  fly(p: string | null) {
+    this.sendState();
+    this.send({ t: 'fly', p });
+  }
+
+  /** One shot: from the muzzle, along `d` (unit). */
+  fire(o: number[], d: number[]) {
+    this.sendState();
+    this.send({ t: 'fire', o, d });
+  }
+
+  /** Flew into something. */
+  crash() {
+    this.sendState();
+    this.send({ t: 'crash' });
+  }
+
   /** Send our state now instead of at the next tick (guard up or down). */
   sendNow() {
     this.sendState();
@@ -177,6 +220,7 @@ export class Multiplayer {
       case 'welcome':
         this.myId = m.id;
         setFightTables(m.fight);
+        setAirTables(m.air);
         for (const p of m.players as RemoteProfile[]) this.upsert(p);
         break;
       case 'join':
@@ -187,10 +231,10 @@ export class Multiplayer {
         break;
       case 'snap': {
         const now = performance.now();
-        for (const [id, x, y, z, yaw, a, busy, arena, weapon, hp] of m.p as [number, number, number, number, number, string, number, number?, number?, number?][]) {
+        for (const [id, x, y, z, yaw, a, busy, arena, weapon, hp, plane, pitch, roll, php] of m.p as [number, number, number, number, number, string, number, number?, number?, number?, number?, number?, number?, number?][]) {
           const p = this.players.get(id);
           if (!p) continue;
-          p.snaps.push({ t: now, x, y, z, yaw, a, busy: !!busy, arena: arena ?? 0, weapon: weapon ?? 0, hp: hp ?? 100 });
+          p.snaps.push({ t: now, x, y, z, yaw, a, busy: !!busy, arena: arena ?? 0, weapon: weapon ?? 0, hp: hp ?? 100, plane: plane ?? 0, pitch: pitch ?? 0, roll: roll ?? 0, php: php ?? 0 });
           if (p.snaps.length > 12) p.snaps.shift();
         }
         break;
@@ -221,6 +265,18 @@ export class Multiplayer {
         break;
       case 'arena_err':
         this.emit('arenaError', m);
+        break;
+      case 'pilot':
+        this.emit('pilot', m.id, m.p);
+        break;
+      case 'shot':
+        this.emit('shot', m.id, m.o, m.d);
+        break;
+      case 'airhit':
+        this.emit('airhit', m as AirHit);
+        break;
+      case 'downed':
+        this.emit('downed', m);
         break;
     }
   }

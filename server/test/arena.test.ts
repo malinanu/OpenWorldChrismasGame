@@ -67,7 +67,7 @@ test('joining: only inside an arena, only with that arena\'s weapon', async () =
   await wait(150);
   const snap = a.msgs.filter((m) => m.t === 'snap').at(-1);
   const mine = snap.p.find((p: any[]) => p[0] === a.id);
-  assert.deepEqual(mine.slice(7), [1, WEAPONS.indexOf(w('classic')) + 1, MAX_HP], 'snapshots carry arena, weapon and health');
+  assert.deepEqual(mine.slice(7, 10), [1, WEAPONS.indexOf(w('classic')) + 1, MAX_HP], 'snapshots carry arena, weapon and health');
 
   // Walking out of the ring leaves the fight by itself.
   await at(a, BOX.x + BOX.r + 3, BOX.z);

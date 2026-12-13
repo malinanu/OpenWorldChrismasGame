@@ -6,7 +6,7 @@ import type { MiniGameId } from '../minigames/MiniGame';
 
 export interface RoadDef {
   /** Game zone or fight arena this road leads to (gets a signpost at the plaza end). */
-  to?: MiniGameId | ArenaId;
+  to?: MiniGameId | ArenaId | 'airfield';
   points: [number, number][];
   loop?: boolean;
   /** Layout hint for tools/layout-world.py: line this street with houses. */
@@ -17,7 +17,7 @@ export interface Signpost {
   position: THREE.Vector3;
   /** Direction along the road (unit, XZ). */
   dir: THREE.Vector3;
-  to: MiniGameId | ArenaId;
+  to: MiniGameId | ArenaId | 'airfield';
 }
 
 const WIDTH = 5;

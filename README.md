@@ -338,6 +338,25 @@ Two free-for-all arenas off the plaza: the **🥊 Boxing Ring** (east, a raised 
 
 ---
 
+## ✈️ Airfield & dogfights
+
+East of the village (past the 🥊 ring, x ≈ 122–140) is the **✈️ Frostvale Airfield**: a lit runway, a windsock and three parked aircraft. Walk onto the apron, press **E / ▶ Fly** and pick one:
+
+| Aircraft | Model | Speed | Hull | Guns | Feel |
+|---|---|---|---|---|---|
+| 🛩️ Red Robin | Cartoon Airplane | 20–55 m/s | 100 | twin machine guns, fast | agile, **open cockpit: your Adventurer's head shows** |
+| ✈️ Snow Hawk | Low-poly plane | 24–66 m/s | 130 | twin guns, harder hitting | fastest, heavier to turn |
+| 🎈 Jolly Galleon | Pirate hot-air balloon | 0–16 m/s | 260 | one cannon, slow heavy shots | a flying fortress; your Adventurer stands on deck |
+
+- **Flying:** hold **W** (stick up) to roll down the runway; it lifts off by itself. In the air **W/S** climb and dive, **A/D** or the mouse turn and bank, **Shift / BOOST** for speed, **Space / click / FIRE** to shoot. The galleon rises and sinks with W/S instead and aims its cannon with the mouse. Land gently and level on the runway (or any flat snow) and press **E** to climb out.
+- **Crashing:** the flight path is ray-cast against houses, trees and walls every frame (Jolt), and touching the ground too steep or too fast is a crash. Stalling (too slow) drops the nose. The map edge turns you back and the ceiling is 240 m.
+- **Dogfights:** server-decided like the arenas. Each burst is checked for rate of fire, a muzzle near the shooter's real position and an aim close to the nose, then tested against the other planes (ray vs sphere, with a little lag compensation). Hits show sparks and numbers, damaged planes smoke, and at 0 the plane explodes and falls burning ("X shot down Y"). Flying into something counts for whoever hit you last. You walk back in at the airfield after 3 s. Pilots can't be hit by snowballs and can't join an arena.
+- **Practice:** ten gift balloons float around the airfield to pop, offline or alone.
+- **Effects and sound:** instanced tracers and cannonballs, muzzle flashes, Effekseer hit and explosion effects, smoke and fire trails; a synthesised engine drone that follows the throttle, gun rattle, cannon boom, hit clank, explosion and stall warning.
+- **Code:** `server/src/air.ts` (aircraft table, shot maths), mirrored in `src/air/planes.ts` and checked by `npm run check-fight`; the client lives in `src/air/` (`AirCombat`, `Aircraft`, `Airfield`, `Tracers`, `Balloons`). The seated pilot clip (KayKit `Sit_Chair_Idle`) is grafted by `tools/build-air-clips.mjs` into `animations/Frostvale_Air.glb`, loaded only near the airfield.
+
+---
+
 ## ⚠️ Still missing
 
 | Need | Recommended source | Notes |
@@ -633,6 +652,8 @@ Recast and Effekseer load lazily: Recast after the world appears, Effekseer the 
 | Leave a mini-game | ✕ button (asks first) | Esc (asks first) | Start |
 | Attack (fight zones) | 💥 ATTACK | J or left-click | RT / R2 |
 | Guard (hold, fight zones) | 🛡️ GUARD | K or right-click | LT / L2 |
+| Fly (airfield) | Joystick steers (up climbs, down dives) | W/S climb and dive, A/D or mouse turn | Left stick |
+| Shoot / boost (flying) | 🎯 FIRE / 🚀 BOOST (hold) | Space or click / Shift | A / LB |
 
 **In mini-games:**
 - **Snowball Showdown:** tap where the snowball should land; hold and drag to keep throwing.
@@ -677,7 +698,7 @@ It's mid-October 2026, so there are about **9 weeks** left. Weeks 1–3 are done
 | Asset | Author | License |
 |---|---|---|
 | KayKit Holiday Bits, Forest Nature Pack, Dungeon Pack, Restaurant Bits, RPG Tools Bits, Resource Bits, Board Game Bits, Adventurers, Character Animations | Kay Lousberg ([kaylousberg.com](https://www.kaylousberg.com), [itch.io](https://kaylousberg.itch.io)) | CC0 1.0. Credit not required but appreciated. License files are in each `public/assets/models/<pack>/` folder. |
-| Cartoon Airplane, Low-poly plane, pirateship hotairballoon (`public/assets/models/aircraft/`, not used in the game yet) | NaelBachmann, Biomonger and Meet_Savani on Sketchfab | **CC-BY-4.0: credit required** (see `public/assets/models/aircraft/LICENSE.txt`) |
+| Cartoon Airplane, Low-poly plane, pirateship hotairballoon (`public/assets/models/aircraft/`, flown at the ✈️ Airfield) | NaelBachmann, Biomonger and Meet_Savani on Sketchfab | **CC-BY-4.0: credit required** (see `public/assets/models/aircraft/LICENSE.txt`) |
 | Snow 02 texture | Rob Tuytel — [Poly Haven](https://polyhaven.com/a/snow_02) | CC0 (see `public/assets/textures/snow/LICENSE.txt`) |
 | stats-gl | Renaud Rohlinger | MIT |
 | Brackeys' VFX Bundle | Repackaged by Brackeys. Particles by [Picster](https://github.com/RPicster/Godot-particle-and-vfx-textures) and [Kenney](https://kenney.nl/assets/particle-pack); flipbooks by Thomas Iché; pre-drawn sheets by [CodeManu](https://codemanu.itch.io/vfx-free-pack) | CC0 (see `public/assets/textures/vfx/LICENSE.txt`) |

@@ -27,6 +27,9 @@ import { api } from '../net/api';
 import { switchLanguage } from '../ui/language';
 import { Player } from './Player';
 import { ArenaCombat } from '../fight/ArenaCombat';
+import { AirCombat } from '../air/AirCombat';
+import { at as airText } from '../air/strings';
+import { AIRFIELD } from '../air/planes';
 import { ft } from '../fight/strings';
 import { ARENA_EMOJI } from '../fight/weapons';
 
@@ -63,6 +66,8 @@ export class Overworld implements OverworldContract {
   villagers!: Villagers;
   /** The Boxing Ring and the Sword Arena. */
   combat!: ArenaCombat;
+  /** The airfield: flying and dogfights. */
+  air!: AirCombat;
   multiplayer: Multiplayer | null = null;
   private finaleTime = -1;
   private touchShown = false;
@@ -111,9 +116,13 @@ export class Overworld implements OverworldContract {
     });
     await this.combat.load();
     this.world.scene.add(this.combat.group);
-    this.fight.blockThrow = () => this.combat.inArena;
-    this.fight.onBlockedThrow = () => this.combat.noThrowHint();
+    this.air = new AirCombat(this.world, this.player, this.hud, this.fight, this.cam, { touch: this.touch, signedIn: () => !!api.user, effects: this.effects });
+    await this.air.load();
+    this.world.scene.add(this.air.group);
+    this.fight.blockThrow = () => this.combat.inArena || this.air.flying;
+    this.fight.onBlockedThrow = () => !this.air.flying && this.combat.noThrowHint();
     this.fight.animOverride = () => this.combat.stateAnim;
+    this.fight.stateOverride = () => this.air.localState();
     if (!saved) this.player.faceTowards(Math.PI);
     this.cam.snapBehind(saved ? 0 : Math.PI);
     const s = gameState.data.settings;
@@ -197,11 +206,14 @@ export class Overworld implements OverworldContract {
       if (input.justPressed('map')) {
         this.hud.toggleMap(
           this.zones.map((z) => ({ id: z.id, x: z.position.x, z: z.position.z })),
-          { x: this.player.position.x, z: this.player.position.z },
+          { x: this.air.mapPosition.x, z: this.air.mapPosition.z },
           // Frame the map on the games and roads, not the empty hills at the edge.
           Math.max(...this.zones.map((z) => Math.max(Math.abs(z.position.x), Math.abs(z.position.z)))) + 30,
           this.world.roads.lines,
-          this.world.arenas.map((a) => ({ emoji: ARENA_EMOJI[a.def.id], label: ft(`arena_${a.def.id}`), x: a.def.x, z: a.def.z })),
+          [
+            ...this.world.arenas.map((a) => ({ emoji: ARENA_EMOJI[a.def.id], label: ft(`arena_${a.def.id}`), x: a.def.x, z: a.def.z })),
+            { emoji: '✈️', label: airText('airfield'), x: AIRFIELD.x, z: AIRFIELD.z },
+          ],
         );
       }
       if (input.justPressed('pause')) {
@@ -215,7 +227,9 @@ export class Overworld implements OverworldContract {
 
     const active = !this.paused && !this.hud.cardOpen && !this.hud.mapOpen;
     this.setTouchVisible(isTouchDevice && active && this.hud.worldHud);
-    if (active) {
+    // Flying: the airfield moves the plane and the camera; the player waits on the apron.
+    const flying = this.air.flying;
+    if (active && !flying) {
       this.player.update(dt, input, this.cam.yaw);
     } else {
       this.player.animate(dt);
@@ -226,7 +240,7 @@ export class Overworld implements OverworldContract {
     this.world.update(dt, this.player.position, time);
     this.player.syncObject();
     if (!this.paused) this.villagers.update(dt, this.player.position);
-    this.cam.update(
+    if (!flying) this.cam.update(
       dt,
       active ? input : ({ look: { x: 0, y: 0 }, wheel: 0 } as Input),
       this.player.position,
@@ -240,12 +254,13 @@ export class Overworld implements OverworldContract {
     const pr = this.engine.renderer.getPixelRatio();
     this.fight.update(dt, active ? input : null, this.cam.yaw, pr);
     const fightPrompt = this.combat.update(dt, active ? input : null, this.cam.yaw, active, pr);
+    const airPrompt = this.air.update(dt, active ? input : null, active, pr);
     this.touch?.setThrowReady(this.fight.onSnow && !this.combat.inArena);
     this.snow.update(time, this.cam.camera.position, pr);
     this.fireworks.update(dt, pr);
     for (const z of this.zones) {
       z.beacon.update(time, pr);
-      if (!active) continue;
+      if (!active || flying) continue;
       const ev = z.check(this.player.position);
       if (ev === 'enter') {
         const info = MINI_GAMES[z.id];
@@ -257,7 +272,7 @@ export class Overworld implements OverworldContract {
         }
       }
     }
-    const zone = active ? this.nearestZone() : undefined;
+    const zone = active && !flying ? this.nearestZone() : undefined;
     if (zone) {
       this.effects.warm(); // ready for the ornament on the way back
       const info = MINI_GAMES[zone.id];
@@ -266,7 +281,7 @@ export class Overworld implements OverworldContract {
         this.hud.hidePrompt();
         void this.sceneManager.enter(zone.id);
       }
-    } else if (active && !fightPrompt) {
+    } else if (active && !fightPrompt && !airPrompt) {
       this.hud.hidePrompt();
     }
 
@@ -303,6 +318,7 @@ export class Overworld implements OverworldContract {
     this.multiplayer.on('status', (on) => this.hud.setOnline(on));
     this.fight.goOnline(this.multiplayer, busy);
     this.combat.goOnline(this.multiplayer);
+    this.air.goOnline(this.multiplayer);
     this.multiplayer.connect();
   }
 
