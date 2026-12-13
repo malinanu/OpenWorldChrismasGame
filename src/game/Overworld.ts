@@ -17,6 +17,7 @@ import { Snowfall } from '../vfx/Snowfall';
 import { SnowTrail } from '../vfx/SnowTrail';
 import { World } from '../world/World';
 import { Villagers } from '../world/Villagers';
+import { Effects } from '../vfx/Effects';
 import { FollowCamera } from './FollowCamera';
 import { GameZone } from './GameZone';
 import { gameState } from './GameState';
@@ -55,6 +56,9 @@ export class Overworld implements OverworldContract {
   /** Time of day, 0..1 (0 = midnight, 0.5 = noon). */
   dayTime = START_TIME;
   fight!: SnowballFight;
+  /** Effekseer particle effects (hits, knock-outs, ornaments), loaded on first use. */
+  effects!: Effects;
+  private lastDt = 1 / 60;
   /** Villagers strolling about (Recast navigation), loaded after the village. */
   villagers!: Villagers;
   /** The Boxing Ring and the Sword Arena. */
@@ -98,10 +102,12 @@ export class Overworld implements OverworldContract {
     this.fight = new SnowballFight(this.player, this.hud, (x, z) => this.world.groundY(x, z), (x, z) => this.world.onSnow(x, z));
     await this.fight.load();
     this.world.scene.add(this.fight.group);
+    this.effects = new Effects(this.engine.renderer);
     this.combat = new ArenaCombat(this.player, this.hud, this.world.arenas, (x, z) => this.world.groundY(x, z), this.fight, {
       touch: this.touch,
       signedIn: () => !!api.user,
       openShop: () => this.openProfile('shop'),
+      effects: this.effects,
     });
     await this.combat.load();
     this.world.scene.add(this.combat.group);
@@ -165,6 +171,7 @@ export class Overworld implements OverworldContract {
     if (newOrnament) {
       this.refreshOrnaments();
       this.player.playOnce('Cheering');
+      this.effects.play('heal', this.player.position.clone().setY(this.player.position.y + 0.1));
       audio.sfx('ornament');
       this.hud.toast(t('ornamentHung', { game: MINI_GAMES[id].title, n: gameState.ornamentCount }), 4000);
       if (gameState.ornamentCount === MINI_GAME_IDS.length && !gameState.data.finaleSeen) this.startFinale();
@@ -184,6 +191,7 @@ export class Overworld implements OverworldContract {
   }
 
   update(dt: number, time: number) {
+    this.lastDt = dt;
     const input = this.input;
     if (!this.paused && !this.hud.cardOpen) {
       if (input.justPressed('map')) {
@@ -251,6 +259,7 @@ export class Overworld implements OverworldContract {
     }
     const zone = active ? this.nearestZone() : undefined;
     if (zone) {
+      this.effects.warm(); // ready for the ornament on the way back
       const info = MINI_GAMES[zone.id];
       this.hud.showPlayPrompt(info.emoji, info.title);
       if (input.justPressed('interact')) {
@@ -336,5 +345,6 @@ export class Overworld implements OverworldContract {
 
   render(engine: Engine) {
     engine.render(this.world.scene, this.cam.camera);
+    this.effects.render(this.cam.camera, this.lastDt);
   }
 }

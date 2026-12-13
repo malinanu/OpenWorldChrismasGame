@@ -9,7 +9,8 @@
 | **Platform** | Web browser, **mobile-first** (phones in portrait or landscape), also desktop with mouse/keyboard or gamepad |
 | **Rendering** | three.js (WebGL 2) |
 | **Language / tooling** | TypeScript + Vite |
-| **Physics** | Rapier (`@dimforge/rapier3d`, WASM, shipped gzipped) |
+| **Physics** | Jolt (`jolt-physics`, WASM, shipped gzipped) |
+| **Navigation / effects** | Recast/Detour (`recast-navigation`) for walking villagers; Effekseer for WebGL for hit, knock-out and reward effects |
 | **Art style** | KayKit low-poly, one gradient-atlas texture per pack |
 | **Target release** | Before 24 December 2026 |
 | **Working title** | *Frostvale* (rename freely) |
@@ -20,13 +21,13 @@
 
 | Area | State |
 |---|---|
-| Vite + TS + three.js + Rapier project | ✅ |
+| Vite + TS + three.js + Jolt project | ✅ |
 | All 10 asset packs imported (`public/assets/`) | ✅ glTF straight from the zips (not optimised yet) |
 | **Mobile-first controls**: floating joystick, drag-to-look, jump/map/pause buttons, tappable "▶ Play" prompt, big thumb-side action button and ✕ quit in mini-games | ✅ |
 | Portrait **and** landscape: every camera reframes on rotate; safe-area (notch) padding; phone-sized HUD | ✅ |
 | Installable: web manifest + icons; "Add to Home Screen" launches full-screen (also on iPhone); fullscreen on Android | ✅ |
 | Graphics presets (Fast / Balanced / Pretty) in the pause menu; phones default to Balanced | ✅ |
-| Player: KayKit *Rogue (Hooded)* + idle/walk/run/jump/cheer clips on a Rapier kinematic capsule | ✅ |
+| Player: KayKit *Rogue (Hooded)* + idle/walk/run/jump/cheer clips on a Jolt CharacterVirtual capsule | ✅ |
 | Orbit-follow camera (pointer lock or touch drag, wheel zoom, pulls in when something blocks the view) | ✅ |
 | 450 m snowy world (Poly Haven *Snow 02* texture), frozen lake, rim of hills | ✅ |
 | **Village street plan**: cobblestone Main Street, Market Lane, Mill Lane and outer lanes, lanterns, signposts at every crossroads, roads on the map | ✅ |
@@ -179,7 +180,7 @@ Each mini-game uses assets you already have, so no extra modelling is needed.
 **Type:** target shooter (60 seconds)
 Snowmen pop up across the frozen lake. Aim the **snowball cannon** with the mouse and knock them down before time runs out. Golden snowmen are worth 3 points; hitting a present costs 2.
 **Assets:** Holiday Bits (snowball cannon, snowballs, snowball piles, snowmen, presents), Forest (backdrop), Brackeys VFX (snow puff, sparkle)
-**Tech:** Rapier rigid-body snowballs on a ballistic arc to the cursor's raycast hit, pooled particle bursts
+**Tech:** Jolt rigid-body snowballs on a ballistic arc to the cursor's raycast hit, pooled particle bursts
 **Stars:** 1★ 10 pts · 2★ 20 pts · 3★ 30 pts
 
 ### 2. 🍪 Cookie Catch (*Village bakery*), ✅ playable
@@ -224,7 +225,7 @@ Tap a floor tile and your hooded hero walks there.
 **Type:** board game vs. 3 AI elves (2–4 minutes)
 Race Jingle, Tinsel and Sprinkle round a 24-door advent track. 🎁 squares give 2 bonus steps, 🍬 candy canes roll again, ❄️ snow drifts make you miss a turn. First to door 23 wins.
 **Assets:** Board Game Bits (coloured `D6_A` dice, `pawn_B` pawns, coloured tiles) · Holiday Bits (presents, snowball piles, candy canes, trees as square markers and decoration)
-**Tech:** each roll is a real Rapier rigid body thrown into the board's centre; once it rests, the face is read from which local axis points up (KayKit D6: +X=2, −X=5, +Y=6, −Y=1, +Z=3, −Z=4)
+**Tech:** each roll is a real Jolt rigid body thrown into the board's centre; once it rests, the face is read from which local axis points up (KayKit D6: +X=2, −X=5, +Y=6, −Y=1, +Z=3, −Z=4)
 **Stars:** 1st place = 3★ · 2nd = 2★ · 3rd = 1★
 
 ---
@@ -356,8 +357,10 @@ The snow ground is generated in code (heightmap + vertex colours), so no terrain
 | Language | **TypeScript** | Safer refactors across 6 mini-games |
 | Build / dev server | **Vite** | Instant HMR, static output, handles WASM and asset hashing |
 | Model loading | `GLTFLoader` (later + `MeshoptDecoder` / `KTX2Loader`) | Compressed meshes and GPU textures once optimised |
-| Physics | **Rapier** (`@dimforge/rapier3d`) | Fast WASM physics: character controller, dice, snowballs |
-| Character controller | Rapier `KinematicCharacterController` | Handles slopes, steps, sliding along walls |
+| Physics | **Jolt** (`jolt-physics`) | Fast WASM physics: character controller, dice, snowballs |
+| Character controller | Jolt `CharacterVirtual` | Handles slopes, stairs, sliding along walls |
+| Villagers | **Recast/Detour** (`recast-navigation`) | Navmesh built in a Web Worker; a Detour crowd walks between the plaza, zones and arenas |
+| Effects | **Effekseer for WebGL** (`src/vendor/effekseer`) | Authored particle effects drawn into three.js's WebGL context, loaded on first use |
 | Animation | `THREE.AnimationMixer` | Idle / walk / run / jump / cheer cross-fades |
 | Audio | **Web Audio API**, everything synthesised (`src/core/Audio.ts`) | No audio files to download, works offline, no licensing questions |
 | UI / HUD | Plain HTML + CSS overlay above the canvas | Easy to style, accessible, no extra library |
@@ -414,7 +417,7 @@ A debug handle is exposed as `window.frostvale` (`engine`, `overworld`, `scenes`
     │   ├── Engine.ts           # renderer, resize, quality, render loop
     │   ├── SceneManager.ts     # world ↔ mini-game switching
     │   ├── AssetLoader.ts      # cached GLTF/texture loading + progress
-    │   ├── Physics.ts          # Rapier init + fixed-step world wrapper
+    │   ├── Physics.ts          # Jolt init + fixed-step world wrapper
     │   ├── Input.ts            # actions: move, look, jump, interact, fire…
     │   ├── EventBus.ts         # tiny typed pub/sub
     │   └── Save.ts             # localStorage persistence
@@ -494,7 +497,7 @@ Games report only a score; the scene manager turns it into stars using the thres
 
 ### Game zones
 
-A zone is a beacon VFX plus a circular trigger. With only six round zones, a distance check each frame is simpler and cheaper than a Rapier sensor plus event queue.
+A zone is a beacon VFX plus a circular trigger. With only six round zones, a distance check each frame is simpler and cheaper than a physics sensor plus event queue.
 
 ### Game state & saving
 
@@ -539,7 +542,7 @@ Some ideas here are adapted from Bruno Simon's portfolio devlog (infinite grass,
 
    Re-run it after adding models. It is safe to run twice.
 3. **Only the animations we use.** The same tool merges the 10 clips the game plays into `animations/Frostvale_Clips.glb`: 307 KB instead of 2.4 MB of animation packs.
-4. **Physics as a gzip file.** Rapier's 3 MB WebAssembly ships gzipped (1.2 MB) by the `rapier-gzip` plugin in `vite.config.ts`.
+4. **WebAssembly as gzip files.** Jolt (753 KB gz), Recast (132 KB gz) and Effekseer (310 KB gz) ship gzipped by the `wasmGz` plugin in `vite.config.ts`.
    - The game unpacks it with `DecompressionStream`, so it is small even if the server doesn't compress `.wasm`.
    - It is imported dynamically and downloads alongside the models.
    - Browsers without `DecompressionStream` get the plain `.wasm`.
@@ -612,7 +615,7 @@ Seven textures were picked from the 73 MB bundle and resized (≈ 550 KB total):
 - Game time pauses when the tab is hidden.
 - Each mini-game is lazy-loaded (8–15 kB of code each).
 
-**Still to do:** the main bundle is ~1.8 MB gzipped, mostly Rapier's inlined WASM.
+Recast and Effekseer load lazily: Recast after the world appears, Effekseer the first time the player nears a fight or game zone.
 
 ---
 
@@ -679,7 +682,8 @@ It's mid-October 2026, so there are about **9 weeks** left. Weeks 1–3 are done
 | stats-gl | Renaud Rohlinger | MIT |
 | Brackeys' VFX Bundle | Repackaged by Brackeys. Particles by [Picster](https://github.com/RPicster/Godot-particle-and-vfx-textures) and [Kenney](https://kenney.nl/assets/particle-pack); flipbooks by Thomas Iché; pre-drawn sheets by [CodeManu](https://codemanu.itch.io/vfx-free-pack) | CC0 (see `public/assets/textures/vfx/LICENSE.txt`) |
 | Fredoka font | Milena Brandão, Hafontia | SIL Open Font License |
-| three.js, Rapier, Vite | Respective authors | MIT / Apache-2.0 |
+| Effekseer for WebGL runtime (`src/vendor/effekseer/`) and sample effects (`public/assets/effects/`) | Effekseer project | MIT (see the `LICENSE*.txt` files there) |
+| three.js, Jolt Physics (jolt-physics.js), recast-navigation-js / Recast & Detour, Vite | Respective authors | MIT / zlib |
 | Game code | _Your name / company_ | _Choose: MIT, proprietary, etc._ |
 
 KayKit asks that you don't resell unmodified copies of the assets or claim them as your own. Shipping them inside a game is fine. A web game serves its model files publicly, which is normal and allowed for CC0 assets.

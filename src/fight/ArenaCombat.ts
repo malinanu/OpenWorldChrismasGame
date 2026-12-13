@@ -15,6 +15,7 @@ import { FloatText } from './FloatText';
 import { ft, weaponDesc, weaponName } from './strings';
 import { ARENA_EMOJI, ARENAS, fightCost, LIVES, LOOKS, MAX_HP, pips, swingHits, weapon, weaponAt, weaponsFor, type WeaponDef } from './weapons';
 import { combatClips } from './WeaponModels';
+import type { Effects } from '../vfx/Effects';
 
 interface Joined {
   site: ArenaSite;
@@ -60,7 +61,7 @@ export class ArenaCombat {
     private readonly sites: ArenaSite[],
     private readonly groundY: (x: number, z: number) => number,
     private readonly fight: SnowballFight,
-    private readonly opts: { touch?: TouchControls; signedIn: () => boolean; openShop: () => void },
+    private readonly opts: { touch?: TouchControls; signedIn: () => boolean; openShop: () => void; effects?: Effects },
   ) {}
 
   async load() {
@@ -149,7 +150,10 @@ export class ArenaCombat {
     this.updateRemotes();
 
     const p = this.player.position;
-    if (this.siteAt(p, 8)) void this.ensureClips();
+    if (this.siteAt(p, 8)) {
+      void this.ensureClips();
+      this.opts.effects?.warm();
+    }
     let prompt = false;
     if (this.joined) {
       // Walked out through the gate: the fight is over.
@@ -381,12 +385,14 @@ export class ArenaCombat {
     this.wobble.set(site, 0.7);
     this.floats.spawn(at, `-${w.damage}`, '#ffd84a');
     this.puffs.emit(at, 18, { color: '#ffffff', speed: 3, up: 1.5, size: 1, life: 0.6 });
+    this.opts.effects?.play('hit', at);
     audio.sfx(LOOKS[w.id]?.hitSfx ?? 'punch', 0.9 + Math.random() * 0.2);
     haptic(10);
     if (hp <= 0) {
       this.dummyHp.set(site, DUMMY_HP);
       this.puffs.emit(at, 50, { color: '#ffffff', speed: 5, up: 3, size: 1.5, life: 0.9 });
       this.floats.spawn(at.clone().setY(at.y + 0.5), 'KO!', '#ff7a5a', true);
+      this.opts.effects?.play('ko', site.dummyHome.clone().setY(site.dummyHome.y + 0.8));
       this.hud.toast(ft('snowmanDown'), 2400);
       audio.sfx('ko');
     } else this.dummyHp.set(site, hp);
@@ -442,6 +448,7 @@ export class ArenaCombat {
       if (near) audio.sfx('clang', 0.9 + Math.random() * 0.2);
     } else {
       this.puffs.emit(at, 14, { color: '#ffffff', speed: 3, up: 1.2, size: 0.9, life: 0.5 });
+      if (near) this.opts.effects?.play('hit', at);
       if (near) audio.sfx(LOOKS[m.w]?.hitSfx ?? 'punch', 0.9 + Math.random() * 0.2);
     }
     if (m.to === me) {
@@ -461,6 +468,8 @@ export class ArenaCombat {
 
   private onKo(from: number, to: number, w: string, lives?: number) {
     const me = this.mp?.myId;
+    const victim = to === me ? this.player.position : this.fight.remotes.get(to)?.object.position;
+    if (victim && victim.distanceTo(this.player.position) < 30) this.opts.effects?.play('ko', victim.clone().setY(victim.y + 0.8));
     const wname = weaponName(w);
     if (to === me && this.joined) {
       this.down = true;
@@ -497,6 +506,7 @@ export class ArenaCombat {
     this.player.teleport(new THREE.Vector3(at[0], this.groundY(at[0], at[1]) + floor, at[1]));
     this.player.faceTowards(yaw);
     this.player.playOnce('Lie_StandUp', { sticky: true, timeScale: 1.3 });
+    this.opts.effects?.play('heal', this.player.position.clone().setY(this.player.position.y + 0.1));
     this.hud.toast(ft('backUp'), 1600);
     this.drawBar();
   }

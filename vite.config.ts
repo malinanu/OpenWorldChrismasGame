@@ -70,6 +70,7 @@ export default defineConfig({
     wasmGz({
       jolt: 'jolt-physics/jolt-physics.wasm.wasm',
       recast: './node_modules/@recast-navigation/wasm/dist/recast-navigation.wasm.wasm',
+      effekseer: './src/vendor/effekseer/effekseer.wasm',
     }),
   ],
   // Their glue finds its .wasm next to itself (import.meta.url), which pre-bundling would break.
