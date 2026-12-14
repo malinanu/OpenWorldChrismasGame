@@ -605,7 +605,7 @@ Seven textures were picked from the 73 MB bundle and resized (≈ 550 KB total):
 | Triangles on screen | < 300k |
 | Frame rate | 60 fps desktop · 30+ fps mid-range mobile |
 
-**Loading fast** (a cold visit on an emulated mid-range phone, 4× slower CPU and 9 Mbps: 24.6 s → see the latest measurement in the commit log):
+**Loading fast.** A cold visit on an emulated mid-range phone (4× slower CPU, 9 Mbps, 60 ms) took 24.6 s to playable on staging, with 245 requests and 6.8 MB. Now it takes 13.4–15.9 s, with 164 requests and 2.3 MB:
 - Everything compressible in `dist/` (scripts, page, world data, glTF + `.bin` models, `.wasm`) gets brotli and gzip copies at build time (`tools/precompress.mjs`); the game server sends them as they are. Models and WebAssembly used to go out uncompressed.
 - Jolt (single-threaded, so no cross-origin isolation headers: PayPal's popup keeps working) is preloaded from `index.html` and compiled while it downloads.
 - Models that share a texture atlas share one download and one GPU texture (`src/core/AssetLoader.ts`).
