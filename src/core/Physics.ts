@@ -1,4 +1,5 @@
 import type JoltModule from 'jolt-physics/wasm';
+import joltWasmUrl from 'jolt-physics/jolt-physics.wasm.wasm?url';
 
 /**
  * The game's physics, on Jolt (https://github.com/jrouwe/JoltPhysics, WebAssembly build).
@@ -19,7 +20,21 @@ export function initPhysics(): Promise<void> {
     // Jolt fetches its own .wasm: the server sends it brotli-compressed (about 500 KB instead of
     // 2 MB) and the browser compiles it while it downloads. index.html preloads both files.
     const { default: init } = await import('jolt-physics/wasm');
-    Jolt = await init();
+    const wasmUrl = new URL(joltWasmUrl, document.baseURI).href;
+    Jolt = await init({
+      // Compile while downloading even when the web server labels .wasm as
+      // application/octet-stream (which makes the browser refuse to stream it).
+      instantiateWasm(imports: WebAssembly.Imports, done: (i: WebAssembly.Instance, m: WebAssembly.Module) => void) {
+        void (async () => {
+          const res = await fetch(wasmUrl, { credentials: 'same-origin' });
+          if (!res.ok) throw new Error(`physics failed to download (${res.status})`);
+          const typed = new Response(res.body, { headers: { 'Content-Type': 'application/wasm' } });
+          const r = await WebAssembly.instantiateStreaming(typed, imports).catch(async () => WebAssembly.instantiate(await (await fetch(wasmUrl)).arrayBuffer(), imports));
+          done(r.instance, r.module);
+        })();
+        return {};
+      },
+    } as never);
   })();
   return ready;
 }
