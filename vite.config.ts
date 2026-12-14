@@ -5,7 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
 
 /**
- * WebAssembly engines (Jolt physics, Recast navigation) shipped gzip-compressed as `.wasm.bin`
+ * WebAssembly engines loaded later (Recast navigation, Effekseer) shipped gzip-compressed as `.wasm.bin`
  * files the game unpacks itself with DecompressionStream, so each is ~60% smaller on the wire
  * whether or not the web server compresses .wasm. They're named .bin so no server labels them
  * `Content-Encoding: gzip`; if one unpacks a file anyway, the magic-number check takes the bytes
@@ -13,6 +13,30 @@ import { defineConfig, type Plugin } from 'vite';
  * bytes, or null in browsers without DecompressionStream (iOS < 16.4), which then fetch the
  * engine's own uncompressed .wasm as usual.
  */
+/**
+ * Jolt is needed before the village can be played, but its glue is a lazy chunk the page only
+ * asks for once the main script has run. Preload the glue and its .wasm from the page itself so
+ * they download alongside the main script.
+ */
+function preloadPhysics(): Plugin {
+  return {
+    name: 'preload-physics',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, ctx) {
+        const files = Object.keys(ctx.bundle ?? {});
+        const glue = files.find((f) => /^assets\/jolt-physics\.wasm-[^/]+\.js$/.test(f));
+        const wasm = files.find((f) => /^assets\/jolt-physics\.wasm-[^/]+\.wasm$/.test(f));
+        const tags: { tag: string; attrs: Record<string, string | boolean>; injectTo: 'head' }[] = [];
+        if (glue) tags.push({ tag: 'link', attrs: { rel: 'modulepreload', href: `./${glue}`, crossorigin: true }, injectTo: 'head' });
+        if (wasm) tags.push({ tag: 'link', attrs: { rel: 'preload', href: `./${wasm}`, as: 'fetch', type: 'application/wasm', crossorigin: 'anonymous' }, injectTo: 'head' });
+        return tags;
+      },
+    },
+  };
+}
+
 function wasmGz(files: Record<string, string>): Plugin {
   const require = createRequire(import.meta.url);
   const VIRTUAL = '\0wasm-gz';
@@ -67,8 +91,8 @@ export default defineConfig({
   // Relative base so the build works from a sub-folder (itch.io, GitHub Pages).
   base: './',
   plugins: [
+    preloadPhysics(),
     wasmGz({
-      jolt: 'jolt-physics/jolt-physics.wasm.wasm',
       recast: './node_modules/@recast-navigation/wasm/dist/recast-navigation.wasm.wasm',
       effekseer: './src/vendor/effekseer/effekseer.wasm',
     }),

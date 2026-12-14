@@ -147,7 +147,8 @@ export class Overworld implements OverworldContract {
 
     this.villagers = new Villagers(this.world, q.villagers);
     this.world.scene.add(this.villagers.group);
-    void this.villagers.start();
+    // Navigation (a WASM download and a navmesh build) waits until the village is on screen.
+    setTimeout(() => void this.villagers.start(), 4000);
   }
 
   refreshOrnaments() {

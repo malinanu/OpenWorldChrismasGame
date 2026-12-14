@@ -12,18 +12,22 @@ const CONTENT = /\.(gltf|glb|bin|webp|png|jpg|json|ogg|mp3|woff2?)$/;
  * The API and WebSocket routes are registered separately and take precedence.
  */
 export async function serveGame(app: FastifyInstance, dir: string) {
-  // gzip/brotli for text; already-compressed files (images, the .wasm.bin) are skipped by type.
+  // Build output comes with .br/.gz copies (tools/precompress.mjs), sent as they are; anything
+  // else compressible (and the API) is compressed on the fly. Images and .wasm.bin are skipped.
   await app.register(compress, { global: true, threshold: 1024, encodings: ['br', 'gzip'] });
   await app.register(fastifyStatic, {
     root: dir,
     prefix: '/',
     index: ['index.html'],
+    preCompressed: true,
     // .well-known (Let's Encrypt) and dotfiles stay private.
     dotfiles: 'deny',
-    setHeaders(res, path) {
+    setHeaders(res, file) {
+      // A precompressed copy (x.bin.br) is named after the file it stands for.
+      const path = file.replace(/\.(br|gz)$/, '');
       if (path.endsWith('.webmanifest')) res.header('Content-Type', 'application/manifest+json');
       if (path.endsWith('.gltf')) res.header('Content-Type', 'model/gltf+json');
-      // The Rapier .wasm.bin is gzipped at build time and unpacked by the game; labelled as gzip
+      // A .wasm.bin is gzipped at build time and unpacked by the game; labelled as gzip
       // it is sent as-is (compressing it again breaks the browser's decode).
       if (path.endsWith('.wasm.bin')) res.header('Content-Type', 'application/gzip');
       if (path.endsWith('.glb')) res.header('Content-Type', 'model/gltf-binary');

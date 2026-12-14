@@ -9,6 +9,8 @@ export interface AirfieldSite {
   group: THREE.Group;
   /** The parked aircraft on the apron (the fleet you pick from). */
   parked: Map<PlaneId, Aircraft>;
+  /** Downloads and parks the fleet (once). */
+  parkFleet: () => Promise<void>;
   /** Where a flight starts: the south end of the runway, facing north. */
   start: THREE.Vector3;
   /** Where you walk back in after landing elsewhere or being shot down. */
@@ -132,30 +134,34 @@ export async function buildAirfield(ctx: { scene: THREE.Scene; physics: Physics;
   }
 
   // The fleet, parked nose to the runway. Walls of the planes keep people from walking through them.
+  // The models (2 MB) download only when someone comes near: the village shows without them.
   const parked = new Map<PlaneId, Aircraft>();
-  await Promise.all(
-    (Object.keys(PARKING) as PlaneId[]).map(async (id) => {
-      const craft = new Aircraft(id, null);
-      await craft.ready;
-      const [dx, dz] = PARKING[id];
-      const p = new THREE.Vector3(ax + dx, 0, az + dz);
-      p.y = gy(p.x, p.z);
-      craft.setPose(p, Math.PI / 2, 0, 0);
-      group.add(craft.object);
-      parked.set(id, craft);
-      const s = LOOKS[id].scale;
-      const box = new THREE.Box3().setFromObject(craft.object);
-      const size = box.getSize(new THREE.Vector3());
-      const c = box.getCenter(new THREE.Vector3());
-      // Just the body: the wings are low enough to step under or around.
-      ctx.physics.addBox({ x: c.x, y: c.y, z: c.z }, { x: Math.min(size.x / 2, 2.6 * s), y: size.y / 2, z: Math.min(size.z / 2, 1.1 * s) }, 0);
-    }),
-  );
+  let fleet: Promise<void> | null = null;
+  const parkFleet = () =>
+    (fleet ??= Promise.all(
+      (Object.keys(PARKING) as PlaneId[]).map(async (id) => {
+        const craft = new Aircraft(id, null);
+        await craft.ready;
+        const [dx, dz] = PARKING[id];
+        const p = new THREE.Vector3(ax + dx, 0, az + dz);
+        p.y = gy(p.x, p.z);
+        craft.setPose(p, Math.PI / 2, 0, 0);
+        group.add(craft.object);
+        parked.set(id, craft);
+        const s = LOOKS[id].scale;
+        const box = new THREE.Box3().setFromObject(craft.object);
+        const size = box.getSize(new THREE.Vector3());
+        const c = box.getCenter(new THREE.Vector3());
+        // Just the body: the wings are low enough to step under or around.
+        ctx.physics.addBox({ x: c.x, y: c.y, z: c.z }, { x: Math.min(size.x / 2, 2.6 * s), y: size.y / 2, z: Math.min(size.z / 2, 1.1 * s) }, 0);
+      }),
+    ).then(() => {}));
 
   ctx.scene.add(group);
   return {
     group,
     parked,
+    parkFleet,
     start: new THREE.Vector3(runwayX, gy(runwayX, z0 + 3), z0 + 3),
     home: new THREE.Vector3(ax - 9, gy(ax - 9, az), az),
     windsock,

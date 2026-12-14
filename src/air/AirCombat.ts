@@ -202,6 +202,7 @@ export class AirCombat {
     // On foot: the apron prompt.
     const p = this.player.position;
     const near = Math.hypot(p.x - AIRFIELD.x, p.z - AIRFIELD.z) < AIRFIELD.r;
+    if (Math.hypot(p.x - AIRFIELD.x, p.z - AIRFIELD.z) < 100) void this.site.parkFleet();
     if (Math.hypot(p.x - AIRFIELD.x, p.z - AIRFIELD.z) < AIRFIELD.r + 25) {
       void pilotClips();
       this.opts.effects?.warm();

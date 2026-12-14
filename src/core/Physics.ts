@@ -1,5 +1,4 @@
 import type JoltModule from 'jolt-physics/wasm';
-import { loadWasm } from 'virtual:wasm-gz';
 
 /**
  * The game's physics, on Jolt (https://github.com/jrouwe/JoltPhysics, WebAssembly build).
@@ -17,18 +16,10 @@ let ready: Promise<void> | null = null;
 /** Loads the engine (once). Must resolve before any Physics is created. */
 export function initPhysics(): Promise<void> {
   ready ??= (async () => {
-    const [{ default: init }, bytes] = await Promise.all([import('jolt-physics/wasm'), loadWasm('jolt').catch(() => null)]);
-    Jolt = await init(
-      bytes
-        ? ({
-            // Hand Jolt the unpacked bytes instead of letting it fetch the bigger uncompressed file.
-            instantiateWasm(imports: WebAssembly.Imports, done: (i: WebAssembly.Instance, m: WebAssembly.Module) => void) {
-              void WebAssembly.instantiate(bytes, imports).then((r) => done(r.instance, r.module));
-              return {};
-            },
-          } as never)
-        : undefined,
-    );
+    // Jolt fetches its own .wasm: the server sends it brotli-compressed (about 500 KB instead of
+    // 2 MB) and the browser compiles it while it downloads. index.html preloads both files.
+    const { default: init } = await import('jolt-physics/wasm');
+    Jolt = await init();
   })();
   return ready;
 }

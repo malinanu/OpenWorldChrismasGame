@@ -605,6 +605,13 @@ Seven textures were picked from the 73 MB bundle and resized (≈ 550 KB total):
 | Triangles on screen | < 300k |
 | Frame rate | 60 fps desktop · 30+ fps mid-range mobile |
 
+**Loading fast** (a cold visit on an emulated mid-range phone, 4× slower CPU and 9 Mbps: 24.6 s → see the latest measurement in the commit log):
+- Everything compressible in `dist/` (scripts, page, world data, glTF + `.bin` models, `.wasm`) gets brotli and gzip copies at build time (`tools/precompress.mjs`); the game server sends them as they are. Models and WebAssembly used to go out uncompressed.
+- Jolt (single-threaded, so no cross-origin isolation headers: PayPal's popup keeps working) is preloaded from `index.html` and compiled while it downloads.
+- Models that share a texture atlas share one download and one GPU texture (`src/core/AssetLoader.ts`).
+- Only the village is loaded before you can play: the airfield's aircraft load when you come within 100 m, the villagers' navigation a few seconds after start, and each mini-game, Effekseer and the combat clips when first needed.
+- Aircraft textures are at most 512 px (`tools/shrink-aircraft.mjs`).
+
 **Staying smooth on every device:**
 - **Automatic quality** (Settings → ⚡ Smooth (auto), on by default):
   - Under about 45 fps for 2 s, the game renders at a lower resolution, one step at a time.
