@@ -37,6 +37,8 @@ export const CEILING = 240;
 export const SKY_EDGE = 215;
 /** Seconds between being shot down and walking again at the airfield. */
 export const DOWN_TIME = 3;
+/** Tokens to take off (signed in, online). One flight lasts until you climb out, crash or are shot down. */
+export const FLY_COST = 1;
 /** A shot may start this far from where the server last saw the shooter (m). */
 export const MUZZLE_SLACK = 14;
 /** …and point this far off the plane's nose (degrees). */
@@ -68,4 +70,4 @@ export function shotHits(o: number[], d: number[], target: number[], radius: num
   return off <= radius ? along : null;
 }
 
-export const airTables = () => ({ planes: PLANES, airfield: AIRFIELD });
+export const airTables = () => ({ planes: PLANES, airfield: AIRFIELD, cost: FLY_COST });

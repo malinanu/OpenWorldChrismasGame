@@ -22,7 +22,7 @@ import {
   type Weapon,
   weaponIndex,
 } from './arena.ts';
-import { AIM_SLACK, airTables, CEILING, DOWN_TIME, getPlane, HIT_SLACK, MUZZLE_SLACK, nearAirfield, noseDir, type Plane, planeIndex, REWIND, shotHits } from './air.ts';
+import { AIM_SLACK, airTables, CEILING, DOWN_TIME, FLY_COST, getPlane, HIT_SLACK, MUZZLE_SLACK, nearAirfield, noseDir, type Plane, planeIndex, REWIND, shotHits } from './air.ts';
 import type { Auth, User } from './auth.ts';
 import type { Progress } from './progress.ts';
 import type { Tokens } from './tokens.ts';
@@ -47,7 +47,7 @@ import type { Tokens } from './tokens.ts';
  *                  · {t:'fly',p:planeId|null} · {t:'fire',o:[x,y,z],d:[x,y,z]} · {t:'crash'}
  * Server → client: welcome · join · leave · snap · throw · hit
  *                  · fighter · swing · melee · ko · respawn
- *                  · pilot · shot · airhit · downed
+ *                  · pilot · shot · airhit · downed · fly_err (no tokens to take off)
  */
 
 export const ROOM_SIZE = 30;
@@ -226,7 +226,7 @@ export class Realtime {
       else if (msg.t === 'throw') this.onThrow(conn, msg);
       else if (msg.t === 'arena') void this.onArena(conn, msg).catch(() => this.send(conn, { t: 'arena_err', code: 'server' }));
       else if (msg.t === 'attack') this.onAttack(conn);
-      else if (msg.t === 'fly') this.onFly(conn, msg);
+      else if (msg.t === 'fly') void this.onFly(conn, msg).catch(() => this.send(conn, { t: 'fly_err', code: 'server' }));
       else if (msg.t === 'fire') this.onFire(conn, msg);
       else if (msg.t === 'crash') this.onCrash(conn);
     });
@@ -443,9 +443,11 @@ export class Realtime {
 
   // ---------------------------------------------------------------- the airfield
 
-  /** Board a plane on the apron (`p`: its id), or climb out after landing (`p: null`). */
-  private onFly(c: Conn, m: Record<string, unknown>) {
-    const now = clock();
+  /**
+   * Board a plane on the apron (`p`: its id), or climb out after landing (`p: null`). Taking off
+   * costs FLY_COST tokens; without them the answer is `fly_err` and the player stays on foot.
+   */
+  private async onFly(c: Conn, m: Record<string, unknown>) {
     const s = c.state;
     if (m.p === null || m.p === undefined) {
       if (!c.plane) return;
@@ -455,14 +457,28 @@ export class Realtime {
       return;
     }
     const plane = getPlane(m.p);
-    if (!plane || !s || s.busy || c.arena || c.plane || c.downUntil > now || !nearAirfield(s.x, s.z, 3)) return;
+    if (!plane || !s || s.busy || c.arena || c.plane || c.paying || c.downUntil > clock() || !nearAirfield(s.x, s.z, 3)) return;
+    c.paying = true;
+    let balance: number | null;
+    try {
+      balance = await this.tokens.spend(c.user.id, FLY_COST, 'flight', plane.id);
+    } finally {
+      c.paying = false;
+    }
+    if (balance === null) {
+      this.send(c, { t: 'fly_err', code: 'no_tokens', need: FLY_COST, have: await this.tokens.balance(c.user.id) });
+      return;
+    }
+    this.send(c, { t: 'tokens', n: balance });
+    // Gone while paying (closed the tab): the token is spent, like walking out of a fight.
+    if (this.byUser.get(c.user.id) !== c || c.plane || c.arena) return;
     c.plane = plane;
     c.php = plane.hp;
     c.lastShot = 0;
     c.sortie++;
     c.lastHitBy = null;
     c.trail = [];
-    s.at = -Infinity; // the client moves the player to the runway: not a cheat (0 would still be "recent" on a freshly started server)
+    if (c.state) c.state.at = -Infinity; // the client moves the player to the runway: not a cheat (0 would still be "recent" on a freshly started server)
     this.broadcast(c.room, { t: 'pilot', id: c.user.id, p: plane.id, hp: plane.hp });
   }
 

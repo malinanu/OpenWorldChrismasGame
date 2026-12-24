@@ -328,8 +328,8 @@ Two free-for-all arenas off the plaza: the **🥊 Boxing Ring** (east, a raised 
 - **Fighting:** 100 HP. Attack: J, click, ATTACK button or RT. Guard (hold): K, right-click, GUARD button or LT. A guard blocks most of a hit from the front and stops the shove.
 - **Knock-outs:** a knocked-out fighter lies down for 3 s, gets up at the ring's edge with 2 s of protection, and loses a ❤️. Health regenerates after 5 s without a hit. Walking out, the ✕ button or opening any menu leaves the fight. There are no snowballs inside the arenas.
 - **Server-decided:** the server checks every swing's reach, arc, cooldown and the guard direction. The weapon table lives in `server/src/arena.ts`, mirrored in `src/fight/weapons.ts`; `npm run check-fight` keeps them, and the world layout, in step. KOs count towards the **🥊 Fighters** board in the Hall of Fame and the passport's Arena record.
-- **Tokens:** a fight costs **1 token** (2 for the strong weapons) and lasts **3 lives**.
-  - Every account gets **3 free tokens**.
+- **Tokens:** a fight costs **1 token** (2 for the strong weapons) and lasts **3 lives**. A flight costs **1 token** too (see Flying).
+  - Every new account gets **10 free tokens** to share across the Boxing Ring, the Sword Arena and flying. Accounts made before this change keep their balance.
   - Packs are bought in Passport → 🪙 Shop with **PayPal** (account or card): $0.99 = 10, $1.99 = 22, $4.99 = 60 tokens.
   - The server makes each order at its own price and captures the payment itself; tokens are added only when PayPal reports it completed, once per order. Refunds and reversals take them back (verified webhook).
   - PayHere (rupees) is still in the code as an alternative, used only if PayPal isn't set up. Setup for both is in `deploy/CLOUDPANEL.md` §6.
@@ -348,11 +348,12 @@ East of the village (past the 🥊 ring, x ≈ 122–140) is the **✈️ Frostv
 | ✈️ Snow Hawk | Low-poly plane | 24–66 m/s | 130 | twin guns, harder hitting | fastest, heavier to turn |
 | 🎈 Jolly Galleon | Pirate hot-air balloon | 0–16 m/s | 260 | one cannon, slow heavy shots | a flying fortress; your Adventurer stands on deck |
 
-- **Flying:** hold **W** (stick up) to roll down the runway; it lifts off by itself. In the air **W/S** climb and dive, **A/D** or the mouse turn and bank, **Shift / BOOST** for speed, **Space / click / FIRE** to shoot. The galleon rises and sinks with W/S instead and aims its cannon with the mouse. Land gently and level on the runway (or any flat snow) and press **E** to climb out.
-- **Crashing:** the flight path is ray-cast against houses, trees and walls every frame (Jolt), and touching the ground too steep or too fast is a crash. Stalling (too slow) drops the nose. The map edge turns you back and the ceiling is 240 m.
+- **Flying:** arcade controls, made for people who have never flown in a game. Hold **W** (stick up) to roll down the runway; it lifts off by itself. In the air the stick or **W/A/S/D** bank and climb, and letting go levels the plane out. The mouse (or a drag on a phone) works as a stick that springs back to the middle, so small moves give small turns. **Shift / BOOST** for speed, **Space / click / FIRE** to shoot. The galleon rises and sinks with W/S instead and aims its cannon with the mouse. Land gently and level on the runway (or any flat snow) and press **E** to climb out. Signed-in players pay **1 token** a flight when they take off online; offline practice is free.
+- **Assists:** the plane can't stall (speed never drops below a safe minimum), banks less near the ground, and pulls up on its own before hills, houses and the ground. The chase camera sits fixed behind the plane and only eases its turns, so it doesn't wobble or lag at high speed. All smoothing is frame-rate independent.
+- **Crashing:** the flight path is ray-cast against houses, trees and walls every frame (Jolt), and a hard or steeply banked touchdown is a crash. The map edge turns you back and the ceiling is 240 m.
 - **Dogfights:** server-decided like the arenas. Each burst is checked for rate of fire, a muzzle near the shooter's real position and an aim close to the nose, then tested against the other planes (ray vs sphere, with a little lag compensation). Hits show sparks and numbers, damaged planes smoke, and at 0 the plane explodes and falls burning ("X shot down Y"). Flying into something counts for whoever hit you last. You walk back in at the airfield after 3 s. Pilots can't be hit by snowballs and can't join an arena.
 - **Practice:** ten gift balloons float around the airfield to pop, offline or alone.
-- **Effects and sound:** instanced tracers and cannonballs, muzzle flashes, Effekseer hit and explosion effects, smoke and fire trails; a synthesised engine drone that follows the throttle, gun rattle, cannon boom, hit clank, explosion and stall warning.
+- **Effects and sound:** instanced tracers and cannonballs, muzzle flashes, Effekseer hit and explosion effects, smoke and fire trails; a synthesised engine drone that follows the throttle, gun rattle, cannon boom, hit clank and explosion.
 - **Code:** `server/src/air.ts` (aircraft table, shot maths), mirrored in `src/air/planes.ts` and checked by `npm run check-fight`; the client lives in `src/air/` (`AirCombat`, `Aircraft`, `Airfield`, `Tracers`, `Balloons`). The seated pilot clip (KayKit `Sit_Chair_Idle`) is grafted by `tools/build-air-clips.mjs` into `animations/Frostvale_Air.glb`, loaded only near the airfield.
 
 ---
@@ -659,7 +660,7 @@ Recast and Effekseer load lazily: Recast after the world appears, Effekseer the 
 | Leave a mini-game | ✕ button (asks first) | Esc (asks first) | Start |
 | Attack (fight zones) | 💥 ATTACK | J or left-click | RT / R2 |
 | Guard (hold, fight zones) | 🛡️ GUARD | K or right-click | LT / L2 |
-| Fly (airfield) | Joystick steers (up climbs, down dives) | W/S climb and dive, A/D or mouse turn | Left stick |
+| Fly (airfield) | Joystick steers (up climbs, down dives, let go to level) | W/S climb and dive, A/D or mouse turn, let go to level | Left stick |
 | Shoot / boost (flying) | 🎯 FIRE / 🚀 BOOST (hold) | Space or click / Shift | A / LB |
 
 **In mini-games:**

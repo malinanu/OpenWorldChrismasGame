@@ -101,11 +101,11 @@ test('an order is made at our price; capturing it adds the tokens exactly once',
 
   assert.equal((await s.api('POST', '/api/paypal/capture', { orderId: r.body.id }, other.token)).status, 404, "someone else's order");
   const c = await s.api('POST', '/api/paypal/capture', { orderId: r.body.id }, p.token);
-  assert.deepEqual([c.status, c.body.added, c.body.tokens], [200, 22, 25]);
-  assert.equal((await p.wait((m) => m.t === 'tokens')).n, 25, 'the game hears about it straight away');
+  assert.deepEqual([c.status, c.body.added, c.body.tokens], [200, 22, 32]);
+  assert.equal((await p.wait((m) => m.t === 'tokens')).n, 32, 'the game hears about it straight away');
   const again = await s.api('POST', '/api/paypal/capture', { orderId: r.body.id }, p.token);
-  assert.deepEqual([again.status, again.body.added, again.body.tokens], [200, 0, 25], 'a second capture adds nothing');
-  assert.equal(await balance(p.id), 25);
+  assert.deepEqual([again.status, again.body.added, again.body.tokens], [200, 0, 32], 'a second capture adds nothing');
+  assert.equal(await balance(p.id), 32);
   const row = ((await s.pool.query("SELECT status, provider, currency, amount, capture_id FROM payments WHERE provider_order_id = ?", [r.body.id])) as any)[0][0];
   assert.deepEqual([row.status, row.provider, row.currency, Number(row.amount), row.capture_id], ['paid', 'paypal', 'USD', 1.99, sent.captureId]);
   p.ws.close();
@@ -122,7 +122,7 @@ test('a declined or tampered payment adds nothing', async () => {
   const t = await s.api('POST', '/api/paypal/capture', { orderId: b }, p.token);
   fake.tamperAmount = null;
   assert.deepEqual([t.status, t.body.error], [402, 'paypal_mismatch']);
-  assert.equal(await balance(p.id), 3, 'still only the free tokens');
+  assert.equal(await balance(p.id), 10, 'still only the free tokens');
   p.ws.close();
 });
 
@@ -134,16 +134,16 @@ test('webhooks: only verified ones count; a lost capture is credited, a refund i
 
   fake.verify = 'FAILURE';
   assert.equal((await webhook(completed)).status, 400, 'unverified');
-  assert.equal(await balance(p.id), 3);
+  assert.equal(await balance(p.id), 10);
 
   fake.verify = 'SUCCESS';
   assert.equal((await webhook(completed)).status, 200);
-  assert.equal(await balance(p.id), 13, 'the capture answer never reached us; the webhook still pays out');
+  assert.equal(await balance(p.id), 20, 'the capture answer never reached us; the webhook still pays out');
   assert.equal((await webhook(completed)).status, 200);
-  assert.equal(await balance(p.id), 13, 'once');
+  assert.equal(await balance(p.id), 20, 'once');
 
   const refund = { event_type: 'PAYMENT.CAPTURE.REFUNDED', resource: { id: 'REF1', status: 'COMPLETED', custom_id: o.custom_id, links: [{ rel: 'up', href: `https://api.paypal.com/v2/payments/captures/${o.captureId}` }] } };
   assert.equal((await webhook(refund)).status, 200);
-  assert.equal(await balance(p.id), 3, 'refunded pack taken back');
+  assert.equal(await balance(p.id), 10, 'refunded pack taken back');
   p.ws.close();
 });

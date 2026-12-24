@@ -60,6 +60,8 @@ export let AIRFIELD = { x: 122, z: 0, r: 15, runwayX: 140, runwayZ: [-44, 44] as
 export const CEILING = 240;
 export const SKY_EDGE = 215;
 export const DOWN_TIME = 3;
+/** Tokens to take off when signed in and online (server/src/air.ts FLY_COST; the server's value arrives in `welcome`). */
+export let FLY_COST = 1;
 
 export const LOOKS: Record<PlaneId, PlaneLook> = {
   robin: {
@@ -127,9 +129,10 @@ export const plane = (id: unknown) => PLANES.find((p) => p.id === id);
 export const planeAt = (index: number) => PLANES[index - 1];
 
 /** The server's tables arrive in `welcome`: use them (they win over the copy above). */
-export function setAirTables(t: { planes?: PlaneDef[]; airfield?: typeof AIRFIELD } | undefined) {
+export function setAirTables(t: { planes?: PlaneDef[]; airfield?: typeof AIRFIELD; cost?: number } | undefined) {
   if (t?.planes?.length) PLANES = t.planes;
   if (t?.airfield) AIRFIELD = t.airfield;
+  if (typeof t?.cost === 'number') FLY_COST = t.cost;
 }
 
 /** Facing of a plane: yaw about +y from +z (like walking), pitch up positive. */

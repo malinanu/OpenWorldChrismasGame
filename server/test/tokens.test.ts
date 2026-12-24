@@ -30,16 +30,17 @@ async function notify(f: Record<string, string>, sign = true) {
 
 const customer = { firstName: 'Kandy', lastName: 'Kid', email: 'kandy@example.com', phone: '0771234567' };
 
-test('every account starts with 3 free tokens; prices and packs come from the server', async () => {
+test('every account starts with 10 free tokens; prices and packs come from the server', async () => {
   const p = await connectPlayer(s, 'tess');
   const t = await s.api('GET', '/api/tokens', undefined, p.token);
-  assert.equal(t.body.tokens, 3);
+  assert.equal(t.body.tokens, 10);
+  assert.equal(t.body.flyCost, 1);
   assert.deepEqual(
     t.body.packs.map((x: any) => [x.id, x.amount, x.tokens]),
     [['p100', 100, 10], ['p200', 200, 22], ['p500', 500, 60]],
   );
   assert.deepEqual(t.body.premium, ['heavy', 'axe', 'greatsword']);
-  assert.equal((await s.api('GET', '/api/me', undefined, p.token)).body.tokens, 3);
+  assert.equal((await s.api('GET', '/api/me', undefined, p.token)).body.tokens, 10);
   assert.equal((await s.api('GET', '/api/config')).body.payments, true);
   const welcome = await p.wait((m) => m.t === 'welcome');
   assert.deepEqual([welcome.fight.cost, welcome.fight.premiumExtra, welcome.fight.lives], [1, 1, LIVES]);
@@ -48,6 +49,7 @@ test('every account starts with 3 free tokens; prices and packs come from the se
 
 test('a fight costs a token, a premium weapon two; without enough tokens there is no fight', async () => {
   const a = await player('ugo', BOX.x, BOX.z);
+  await setTokens(a.id, 3);
   a.send({ t: 'arena', a: 'boxing', w: 'classic' });
   const joined = await a.wait((m) => m.t === 'fighter' && m.id === a.id && m.a === 'boxing');
   assert.equal(joined.lives, LIVES);
@@ -143,16 +145,16 @@ test('PayHere notify credits a pack exactly once, only when genuine; a chargebac
   assert.equal(await notify({ ...paid, payhere_amount: '2.00' }), 400, 'wrong amount');
   assert.equal(await notify({ ...paid, order_id: 'FVNOPE' }), 400, 'unknown order');
   assert.equal(await notify({ ...paid, merchant_id: '999' }), 400, 'another merchant');
-  assert.equal(await balance(p.id), 3, 'nothing credited yet');
+  assert.equal(await balance(p.id), 10, 'nothing credited yet');
   assert.equal((await s.api('GET', `/api/payhere/order/${order}`, undefined, p.token)).body.order.status, 'pending');
 
   assert.equal(await notify(paid), 200);
-  assert.equal(await balance(p.id), 25);
-  assert.equal((await p.wait((m) => m.t === 'tokens')).n, 25, 'the game hears about it straight away');
+  assert.equal(await balance(p.id), 32);
+  assert.equal((await p.wait((m) => m.t === 'tokens')).n, 32, 'the game hears about it straight away');
   assert.equal(await notify(paid), 200, 'PayHere may call again');
-  assert.equal(await balance(p.id), 25, 'credited once');
+  assert.equal(await balance(p.id), 32, 'credited once');
   const o = await s.api('GET', `/api/payhere/order/${order}`, undefined, p.token);
-  assert.deepEqual([o.body.order.status, o.body.order.tokens, o.body.tokens], ['paid', 22, 25]);
+  assert.deepEqual([o.body.order.status, o.body.order.tokens, o.body.tokens], ['paid', 22, 32]);
   assert.equal((await s.api('GET', `/api/payhere/order/${order}`, undefined, other.token)).status, 404, "someone else's order");
 
   // Spend some, then a chargeback: what's left of the pack is taken back, never below zero.

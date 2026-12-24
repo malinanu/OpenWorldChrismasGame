@@ -10,9 +10,12 @@ export const PACKS = [
 export type PackId = (typeof PACKS)[number]['id'];
 export const getPack = (id: unknown) => PACKS.find((p) => p.id === id);
 
-export type LedgerReason = 'signup' | 'purchase' | 'fight' | 'chargeback' | 'admin';
+export type LedgerReason = 'signup' | 'purchase' | 'fight' | 'flight' | 'chargeback' | 'admin';
 
-/** Fight tokens: balances and every change to them (the ledger). */
+/** Free tokens on a new account (the `users.tokens` column default, migrations/006): enough to try every paid game. */
+export const SIGNUP_TOKENS = 10;
+
+/** Tokens for the paid games (fights and flights): balances and every change to them (the ledger). */
 export class Tokens {
   private readonly db: Pool;
 

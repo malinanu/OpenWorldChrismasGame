@@ -548,6 +548,10 @@ body.is-touch .profile-badge .pf-tok { position: absolute; right: -4px; bottom: 
 .tbtn.afire.down, .tbtn.aboost.down { transform: translateY(4px) scale(0.95); }
 .tbtn.afire.off, .tbtn.aboost.off { opacity: 0; visibility: hidden; transform: scale(0.6); pointer-events: none; }
 .touch-ui.flying .tbtn.jump, .touch-ui.flying .tbtn.throw, .touch-ui.flying .tbtn.attack, .touch-ui.flying .tbtn.guard { display: none; }
+/* Flying: the stick is the whole control, so it stays clearly visible, with arrows for climb, dive and turn. */
+.touch-ui.flying .stick-base.idle { opacity: 0.8; }
+.touch-ui.flying .stick-base::before { content: '▲\A◀\2003\2003\2003▶\A▼'; white-space: pre; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 13px; line-height: 1.75; color: rgba(255, 255, 255, 0.75); pointer-events: none; }
 @media (max-height: 500px) {
   .tbtn.afire { right: calc(40px + var(--safe-r)); bottom: calc(52px + var(--safe-b)); }
   .tbtn.aboost { right: calc(136px + var(--safe-r)); bottom: calc(70px + var(--safe-b)); }

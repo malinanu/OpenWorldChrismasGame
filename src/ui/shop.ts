@@ -61,7 +61,7 @@ export function mountShop(root: HTMLElement) {
     .then((info) => {
       wallet.set(info.tokens);
       wallet.payments = info.payments;
-      const lead = `<p class="shop-lead">${ft('shopLead', { cost: info.fightCost, premium: info.fightCost + info.premiumExtra })}</p>`;
+      const lead = `<p class="shop-lead">${ft('shopLead', { cost: info.fightCost, premium: info.fightCost + info.premiumExtra, fly: info.flyCost ?? 1 })}</p>`;
       if (!info.payments) {
         draw(`${lead}<div class="pp-invite">${ft('shopSoon')}</div>`);
         return;

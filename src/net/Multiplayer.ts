@@ -84,6 +84,8 @@ type Events = {
   arenaError: (m: { code: string; need?: number; have?: number }) => void;
   /** Someone took off (`p`: their plane) or climbed out (`p: null`). */
   pilot: (id: number, p: string | null) => void;
+  /** The server refused to let us take off (e.g. not enough tokens). */
+  flyError: (m: { code: string; need?: number; have?: number }) => void;
   /** Someone else fired (we draw the tracer). */
   shot: (id: number, o: number[], d: number[]) => void;
   airhit: (m: AirHit) => void;
@@ -104,7 +106,7 @@ export class Multiplayer {
   private closed = false;
   private sendTimer = 0;
   private listeners: { [K in keyof Events]: Events[K][] } = {
-    join: [], leave: [], throw: [], hit: [], status: [], fighter: [], swing: [], melee: [], ko: [], respawn: [], tokens: [], arenaError: [], pilot: [], shot: [], airhit: [], downed: [],
+    join: [], leave: [], throw: [], hit: [], status: [], fighter: [], swing: [], melee: [], ko: [], respawn: [], tokens: [], arenaError: [], pilot: [], flyError: [], shot: [], airhit: [], downed: [],
   };
   connected = false;
 
@@ -268,6 +270,9 @@ export class Multiplayer {
         break;
       case 'pilot':
         this.emit('pilot', m.id, m.p);
+        break;
+      case 'fly_err':
+        this.emit('flyError', m);
         break;
       case 'shot':
         this.emit('shot', m.id, m.o, m.d);

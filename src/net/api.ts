@@ -209,7 +209,7 @@ class Api {
 
   /** Fight tokens: the balance, the packs for sale and what fights cost. */
   async tokens() {
-    return this.call<{ tokens: number; packs: Pack[]; fightCost: number; premiumExtra: number; lives: number; premium: string[] } & PaymentInfo>('GET', '/tokens');
+    return this.call<{ tokens: number; packs: Pack[]; fightCost: number; flyCost?: number; premiumExtra: number; lives: number; premium: string[] } & PaymentInfo>('GET', '/tokens');
   }
 
   /** PayPal: our server makes the order at our price; the id goes to PayPal's buttons. */
