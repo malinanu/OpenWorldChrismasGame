@@ -7,8 +7,10 @@ import type { Player } from '../game/Player';
 import { hpBar, nameTag } from '../game/RemotePlayer';
 import type { SnowballFight } from '../game/SnowballFight';
 import { FloatText } from '../fight/FloatText';
+import { ft } from '../fight/strings';
 import { t } from '../i18n/ui';
 import type { AirHit, LocalState, Multiplayer, Snapshot } from '../net/Multiplayer';
+import { wallet } from '../net/wallet';
 import type { Hud } from '../ui/hud';
 import type { TouchControls } from '../ui/touch';
 import { Burst } from '../vfx/Burst';
@@ -17,7 +19,7 @@ import type { World } from '../world/World';
 import { Aircraft, pilotClips } from './Aircraft';
 import { buildAirfield, type AirfieldSite } from './Airfield';
 import { GiftBalloons } from './Balloons';
-import { AIRFIELD, airPips, CEILING, DOWN_TIME, LOOKS, noseDir, plane, planeAt, PLANES, SKY_EDGE, type PlaneDef, type PlaneId, type PlaneLook } from './planes';
+import { AIRFIELD, airPips, CEILING, DOWN_TIME, FLY_COST, LOOKS, noseDir, plane, planeAt, PLANES, SKY_EDGE, type PlaneDef, type PlaneId, type PlaneLook } from './planes';
 import { at, planeDesc, planeName } from './strings';
 import { Tracers } from './Tracers';
 
@@ -39,6 +41,11 @@ interface Flight {
   cooldown: number;
   gun: number;
   throttle: number;
+  /** Smoothed control intent, -1..1 (x: turn right, y: climb), and the mouse/drag stick that springs back to centre. */
+  ix: number;
+  iy: number;
+  mx: number;
+  my: number;
 }
 
 interface Wreck {
@@ -66,7 +73,35 @@ const DELAY_MS = 110;
 const LOCK_CONE = 0.11;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const angleTo = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+/** Eases `a` toward `b` at `rate` per second, the same whatever the frame rate. */
+const damp = (a: number, b: number, rate: number, dt: number) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const clamp = THREE.MathUtils.clamp;
+/** Analogue sticks: small pushes give small corrections, a full push the full turn. */
+const curve = (v: number) => Math.sign(v) * Math.abs(v) ** 1.4;
 const tmp = new THREE.Vector3();
+const tmp2 = new THREE.Vector3();
+
+/**
+ * Easy flying. The stick (or keys, or mouse) asks for a lean and a climb or dive angle, not a rate:
+ * let go and the plane levels out by itself. It never stalls, and near the ground, a hill or a roof
+ * it lifts its nose for you, so any touchdown is a landing.
+ */
+const FLY = {
+  /** Steepest climb and dive the stick asks for (rad). */
+  climb: 0.55,
+  dive: 0.6,
+  /** How quickly the plane follows the stick: lean, nose, and the keys' ease-in (per second). */
+  rollRate: 3.5,
+  pitchRate: 2.4,
+  inputRate: 7,
+  /** Mouse or look-drag as a stick: pixels to stick travel, and how fast it springs back (per second). */
+  mouseGain: 0.0045,
+  mouseReturn: 2.6,
+  /** Below this height the plane holds its wings nearly level and glides in gently (m). */
+  lowAlt: 14,
+  /** Look this many seconds ahead for rising ground and things in the way. */
+  ahead: [0.6, 1.2, 2] as const,
+};
 
 /**
  * The airfield: pick an aircraft on the apron, roll down the runway, fly and dogfight. The local
@@ -99,6 +134,10 @@ export class AirCombat {
   private shake = 0;
   private warnAt = -Infinity;
   private camSnap = true;
+  /** The chase camera's eased heading, nose angle and bank. */
+  private camYaw = 0;
+  private camPitch = 0;
+  private camRoll = 0;
   private later: { at: number; fn: () => void }[] = [];
 
   constructor(
@@ -107,7 +146,7 @@ export class AirCombat {
     private readonly hud: Hud,
     private readonly fight: SnowballFight,
     private readonly cam: FollowCamera,
-    private readonly opts: { touch?: TouchControls; signedIn: () => boolean; effects?: Effects },
+    private readonly opts: { touch?: TouchControls; signedIn: () => boolean; openShop: () => void; effects?: Effects },
   ) {
     this.reticle.className = 'air-reticle hidden';
     hud.root.append(this.reticle);
@@ -158,6 +197,16 @@ export class AirCombat {
       if (!on && this.flight) this.flight.online = false;
     });
     mp.on('leave', (id) => this.dropRemote(id));
+    // Taking off costs tokens: without enough, the server says no and we step back onto the apron.
+    mp.on('flyError', (m) => {
+      const f = this.flight;
+      if (!f?.online) return;
+      this.cancelFlight();
+      if (m.code === 'no_tokens') {
+        this.hud.toast(ft('notEnough', { need: m.need ?? FLY_COST, have: m.have ?? 0 }), 4000);
+        if (wallet.payments) setTimeout(() => this.opts.openShop(), 600);
+      }
+    });
   }
 
   /** Returns true while it shows its own prompt. */
@@ -225,23 +274,29 @@ export class AirCombat {
     this.picking = true;
     input.unlockPointer();
     const online = !!this.mp?.connected && this.opts.signedIn();
+    const tokens = wallet.tokens ?? 0;
+    const poor = online && tokens < FLY_COST;
     const tickets = PLANES.map((p) => {
       const look = LOOKS[p.id];
       const pp = airPips(p, look);
       const bar = (label: string, n: number) => `<span class="wp-stat"><small>${label}</small><i>${'●'.repeat(n)}<em>${'●'.repeat(5 - n)}</em></i></span>`;
-      return `<button type="button" class="wp-ticket" data-p="${p.id}">
+      return `<button type="button" class="wp-ticket ${poor ? 'poor' : ''}" data-p="${p.id}" ${poor ? 'aria-disabled="true"' : ''}>
           <span class="wp-ico">${look.emoji}</span>
           <span class="wp-main"><b>${planeName(p.id)}</b><small>${planeDesc(p.id)}</small>
             <span class="wp-stats">${bar(at('statSpeed'), pp.speed)}${bar(at('statAgility'), pp.agility)}${bar(at('statArmour'), pp.armour)}${bar(at('statFirepower'), pp.firepower)}</span></span>
+          ${online ? `<span class="wp-cost">🪙 ${FLY_COST}</span>` : ''}
         </button>`;
     }).join('');
-    const note = online ? '' : `<p class="wp-note">${at(this.opts.signedIn() ? 'offlineNote' : 'practiceNote')}</p>`;
+    const note = online
+      ? `<p class="wp-wallet"><span>🪙 ${ft('balance', { n: tokens })}</span><span>✈️ ${at('perFlight', { n: FLY_COST })}</span></p>`
+      : `<p class="wp-note">${at(this.opts.signedIn() ? 'offlineNote' : 'practiceNote')}</p>`;
+    const shop = online && wallet.payments ? `<button type="button" class="ghost" data-shop>🪙 ${ft('buyTokens')}</button>` : '';
     const name = at('airfield');
     const html = `<div class="passport weapon-pick"><div class="pp-cover"><span class="pp-flake">✈️</span> ${name.toUpperCase()} <span class="pp-flake">✈️</span></div>
       <div class="pp-page"><h3 class="pp-sub">${at('pickTitle')}</h3>
         <p class="wp-lead">${at('pickLead', { s: DOWN_TIME })}</p>${note}
         <div class="wp-list">${tickets}</div>
-        <div class="row"><button type="button" class="ghost" data-cancel>${at('pickBack')}</button><button type="button" data-ok hidden></button></div>
+        <div class="row">${shop}<button type="button" class="ghost" data-cancel>${at('pickBack')}</button><button type="button" data-ok hidden></button></div>
       </div></div>`;
     let chosen: string | null = null;
     try {
@@ -249,16 +304,25 @@ export class AirCombat {
         const ok = card.querySelector<HTMLButtonElement>('[data-ok]')!;
         card.querySelectorAll<HTMLButtonElement>('[data-p]').forEach((b) =>
           b.addEventListener('click', () => {
+            if (b.classList.contains('poor')) {
+              this.hud.toast(ft('notEnough', { need: FLY_COST, have: tokens }), 2600);
+              return;
+            }
             chosen = b.dataset.p!;
             ok.click();
           }),
         );
+        card.querySelector('[data-shop]')?.addEventListener('click', () => {
+          chosen = 'shop';
+          ok.click();
+        });
       });
     } catch {
       chosen = null;
     } finally {
       this.picking = false;
     }
+    if (chosen === 'shop') return this.opts.openShop();
     input.lockPointer();
     const def = plane(chosen);
     const p = this.player.position;
@@ -281,7 +345,7 @@ export class AirCombat {
         break;
       }
     }
-    this.flight = { def, look, craft, pos: start, yaw: 0, pitch: 0, roll: 0, speed: 0, vy: 0, aim: 0, ground: true, hp: def.hp, online, cooldown: 0.4, gun: 0, throttle: 0.2 };
+    this.flight = { def, look, craft, pos: start, yaw: 0, pitch: 0, roll: 0, speed: 0, vy: 0, aim: 0, ground: true, hp: def.hp, online, cooldown: 0.4, gun: 0, throttle: 0.2, ix: 0, iy: 0, mx: 0, my: 0 };
     craft.setPose(start, 0, 0, 0);
     if (online) this.mp?.fly(def.id);
     this.player.object.visible = false;
@@ -313,6 +377,21 @@ export class AirCombat {
     this.hud.hidePrompt();
   }
 
+  /** The server wouldn't let us take off: put the plane away and stand back on the apron. */
+  private cancelFlight() {
+    const f = this.flight;
+    if (!f) return;
+    this.endFlight();
+    f.craft.dispose();
+    const home = this.site.home.clone();
+    home.y = this.world.groundY(home.x, home.z);
+    this.player.teleport(home);
+    this.player.faceTowards(Math.PI / 2);
+    this.player.object.visible = true;
+    this.cam.snapBehind(Math.PI / 2);
+    this.hud.hidePrompt();
+  }
+
   private endFlight() {
     this.flight = null;
     audio.engineStop();
@@ -325,27 +404,65 @@ export class AirCombat {
 
   // ------------------------------------------------------------------ flying
 
+  /**
+   * What the player asks for this frame, smoothed: keys ease in and out instead of snapping, and the
+   * mouse (or a drag on a phone, or the right stick) works as a stick that springs back to centre,
+   * so uneven mouse or touch events can't shake the plane.
+   */
+  private steer(f: Flight, mv: { x: number; y: number }, input: Input, dt: number) {
+    const k = FLY.mouseGain * this.cam.sensitivity;
+    const back = Math.exp(-FLY.mouseReturn * dt);
+    f.mx = clamp(f.mx * back + input.look.x * k, -1, 1);
+    f.my = clamp(f.my * back + input.look.y * k * (this.cam.invertY ? -1 : 1), -1, 1);
+    const tx = clamp(curve(mv.x) + f.mx, -1, 1);
+    const ty = clamp(curve(mv.y) - f.my, -1, 1);
+    f.ix = damp(f.ix, tx, FLY.inputRate, dt);
+    f.iy = damp(f.iy, ty, FLY.inputRate, dt);
+  }
+
+  /**
+   * The lowest the nose may point: a gentle glide near the ground (that's how you land), steeper
+   * dives only with room to pull out, and a climb over rising ground or anything in the way ahead.
+   */
+  private pitchFloor(f: Flight, gy: (x: number, z: number) => number) {
+    const g0 = gy(f.pos.x, f.pos.z);
+    const alt = f.pos.y - g0;
+    let floor = -THREE.MathUtils.lerp(0.1, FLY.dive, clamp((alt - 4) / 45, 0, 1));
+    const sx = Math.sin(f.yaw);
+    const sz = Math.cos(f.yaw);
+    for (const t of FLY.ahead) {
+      const d = Math.max(10, f.speed * t);
+      const g = gy(f.pos.x + sx * d, f.pos.z + sz * d);
+      if (g > g0 + 0.5) floor = Math.max(floor, Math.atan2(g + 4 - f.pos.y, d));
+    }
+    // A roof, tree or wall straight ahead: climb over it.
+    const reach = Math.max(12, f.speed * 1.4);
+    const ahead = tmp2.set(sx * Math.cos(f.pitch), Math.sin(f.pitch), sz * Math.cos(f.pitch)).multiplyScalar(reach).add(f.pos);
+    if (this.obstacle(f.pos, ahead, f.look.size) !== null) floor = Math.max(floor, 0.5);
+    return Math.min(floor, 0.75);
+  }
+
   private fly(f: Flight, dt: number, input: Input) {
     const L = f.look;
     const mv = input.move();
-    const k = 0.0028 * this.cam.sensitivity;
-    const lx = input.look.x * k;
-    const ly = input.look.y * k * (this.cam.invertY ? -1 : 1);
     const boost = input.isDown('sprint');
     const gy = (x: number, z: number) => this.world.groundY(x, z);
     const prev = f.pos.clone();
     let next: THREE.Vector3;
+    this.steer(f, mv, input, dt);
 
     if (L.balloon) {
-      f.vy = THREE.MathUtils.lerp(f.vy, mv.y * 6, 1 - Math.exp(-dt * 1.5));
+      f.vy = damp(f.vy, mv.y * 6, 1.5, dt);
       if (f.ground && mv.y <= 0.1) f.vy = 0;
       if (f.ground && mv.y > 0.1) f.ground = false;
       const target = f.ground ? 0 : boost ? f.def.maxSpeed : f.look.cruise;
-      f.speed += THREE.MathUtils.clamp(target - f.speed, -L.accel * dt, L.accel * dt);
-      f.yaw -= mv.x * L.turnRate * dt + lx;
-      f.roll = THREE.MathUtils.lerp(f.roll, mv.x * L.bank + Math.sin(this.time * 0.9) * 0.02, 1 - Math.exp(-dt * 2));
+      f.speed += clamp(target - f.speed, -L.accel * dt, L.accel * dt);
+      f.yaw -= f.ix * L.turnRate * dt;
+      f.roll = damp(f.roll, f.ix * L.bank + Math.sin(this.time * 0.9) * 0.02, 2, dt);
       f.pitch = 0;
-      f.aim = THREE.MathUtils.clamp(f.aim - ly, -0.45, 0.35);
+      // The cannon aims up and down with the mouse (or a drag); the stick's up/down is the burner.
+      const k = 0.0028 * this.cam.sensitivity;
+      f.aim = clamp(f.aim - input.look.y * k * (this.cam.invertY ? -1 : 1), -0.45, 0.35);
       f.throttle = f.ground ? 0.15 : boost ? 1 : 0.55;
       next = f.pos.clone().add(new THREE.Vector3(Math.sin(f.yaw) * f.speed, f.vy, Math.cos(f.yaw) * f.speed).multiplyScalar(dt));
       const g = gy(next.x, next.z);
@@ -366,9 +483,9 @@ export class AirCombat {
       if (push > 0.1) f.speed += L.accel * (boost ? 1.3 : 1) * push * dt;
       else if (mv.y < -0.1) f.speed = Math.max(0, f.speed - 16 * dt);
       else f.speed = Math.max(0, f.speed - 6 * dt); // wheel brakes and drag: rolls to a stop
-      f.yaw -= mv.x * 0.9 * dt * Math.min(1, f.speed / 6) + lx;
-      f.pitch = THREE.MathUtils.lerp(f.pitch, f.speed > L.minSpeed * 0.8 ? 0.1 : 0, 1 - Math.exp(-dt * 3));
-      f.roll = THREE.MathUtils.lerp(f.roll, 0, 1 - Math.exp(-dt * 6));
+      f.yaw -= f.ix * 0.9 * dt * Math.min(1, f.speed / 6);
+      f.pitch = damp(f.pitch, f.speed > L.minSpeed * 0.8 ? 0.1 : 0, 3, dt);
+      f.roll = damp(f.roll, 0, 6, dt);
       f.throttle = push > 0.1 ? 1 : 0.2;
       next = f.pos.clone().add(new THREE.Vector3(Math.sin(f.yaw), 0, Math.cos(f.yaw)).multiplyScalar(f.speed * dt));
       next.y = gy(next.x, next.z);
@@ -381,35 +498,42 @@ export class AirCombat {
       // Lifts off only under throttle, so a plane that has just landed rolls out instead of bouncing up.
       if (f.speed >= L.minSpeed && push > 0.1) {
         f.ground = false;
-        f.pitch = 0.22;
+        f.pitch = 0.18;
+        f.iy = Math.max(f.iy, 0.4); // a gentle climb away from the runway even if the stick is let go
         audio.sfx('whoosh', 0.7);
       }
     } else {
-      const py = THREE.MathUtils.clamp(mv.y, -1, 1);
-      f.pitch = THREE.MathUtils.clamp(f.pitch + py * L.pitchRate * dt - ly, -1.15, 1.15);
-      const turn = THREE.MathUtils.clamp(mv.x + lx * 30, -1, 1);
-      f.yaw -= mv.x * L.turnRate * dt + lx;
-      f.roll = THREE.MathUtils.lerp(f.roll, turn * L.bank, 1 - Math.exp(-dt * 4));
+      const alt = f.pos.y - gy(f.pos.x, f.pos.z);
+      // Lean to turn: the stick sets how far to bank and the turn follows the bank. Let go: wings level.
+      const low = clamp(alt / FLY.lowAlt, 0.35, 1);
+      f.roll = damp(f.roll, f.ix * L.bank * low, FLY.rollRate, dt);
+      f.yaw -= (f.roll / L.bank) * L.turnRate * 1.2 * dt;
+      // The stick sets a climb or dive angle; let go and the nose comes back to level.
+      const slow = clamp((f.speed - L.minSpeed) / Math.max(1, L.cruise - L.minSpeed), 0.25, 1);
+      let want = f.iy >= 0 ? f.iy * FLY.climb * slow : f.iy * FLY.dive;
+      if (f.pos.y > CEILING - 8) want = Math.min(want, -0.15);
+      const floor = this.pitchFloor(f, gy);
+      want = Math.max(want, floor);
+      f.pitch = damp(f.pitch, want, f.pitch < floor ? FLY.pitchRate * 2 : FLY.pitchRate, dt);
+      // Cruise by itself; BOOST for top speed. Climbing slows you a little, diving speeds you up,
+      // but never below a safe flying speed: no stalls.
       const target = boost ? f.def.maxSpeed : L.cruise;
-      f.speed += THREE.MathUtils.clamp(target - f.speed, -L.accel * 0.6 * dt, L.accel * dt);
-      f.speed -= Math.sin(f.pitch) * 9.8 * 0.55 * dt; // climbing slows you, diving speeds you up
-      f.speed = THREE.MathUtils.clamp(f.speed, 6, f.def.maxSpeed * 1.12);
+      f.speed += clamp(target - f.speed, -L.accel * 0.6 * dt, L.accel * dt);
+      f.speed -= Math.sin(f.pitch) * 9.8 * 0.35 * dt;
+      f.speed = clamp(f.speed, L.minSpeed * 1.05, f.def.maxSpeed * 1.1);
       f.throttle = boost ? 1 : 0.65;
-      if (f.speed < L.minSpeed * 0.85) {
-        f.pitch -= 0.9 * dt;
-        this.warn(at('stall'));
-      }
       const vel = new THREE.Vector3(...noseDir(f.yaw, f.pitch)).multiplyScalar(f.speed);
-      vel.y -= Math.max(0, L.minSpeed - f.speed) * 0.6;
       next = f.pos.clone().addScaledVector(vel, dt);
       const g = gy(next.x, next.z);
       if (next.y <= g + 0.05) {
-        // Touching down: gentle and level enough to land, otherwise a crash.
-        const gentle = Math.abs(f.roll) < 0.45 && f.pitch > -0.3 && f.pitch < 0.45 && vel.y > -8 && f.speed < L.cruise * 1.25;
+        // Touching down. The assists keep the wings level and the sink gentle near the ground,
+        // so this is nearly always a landing; only a steep, banked arrival is a crash.
+        const gentle = Math.abs(f.roll) < 0.7 && vel.y > -12;
         if (!gentle) return this.goDown(null, true);
         next.y = g;
         f.ground = true;
         f.pitch = 0;
+        f.iy = 0;
         this.hud.toast(at('landed'), 1800);
         audio.sfx('step', 0.6);
       } else if (this.obstacle(prev, next, L.size) !== null) {
@@ -426,6 +550,7 @@ export class AirCombat {
     if (next.y > CEILING) {
       if (L.balloon) f.vy = Math.min(f.vy, -1);
       else f.pitch = Math.min(f.pitch, -0.2);
+      next.y = Math.min(next.y, CEILING + 2);
       this.warn(at('tooHigh'));
     }
     f.pos.copy(next);
@@ -610,31 +735,44 @@ export class AirCombat {
 
   // ------------------------------------------------------------------ camera, HUD
 
+  /**
+   * The chase camera. It sits a fixed distance behind and above the plane every frame, so the
+   * plane never wobbles or drifts in the frame; only the camera's heading, nose angle and bank
+   * follow the plane's, eased in, which keeps turns smooth without lagging behind at speed.
+   */
   private flightCamera(f: Flight, dt: number) {
     const L = f.look;
     const c = this.cam.camera;
-    const back = new THREE.Vector3(...noseDir(f.yaw, L.balloon ? 0 : f.pitch * 0.55));
-    const want = f.pos.clone().addScaledVector(back, -L.camDist);
+    const pitch = L.balloon ? f.aim * 0.5 : f.pitch;
+    if (this.camSnap) {
+      this.camYaw = f.yaw;
+      this.camPitch = pitch;
+      this.camRoll = f.roll;
+    } else {
+      this.camYaw += angleTo(this.camYaw, f.yaw) * (1 - Math.exp(-dt * 4.5));
+      this.camPitch = damp(this.camPitch, pitch, 3.5, dt);
+      this.camRoll = damp(this.camRoll, f.roll, 3, dt);
+    }
+    this.camSnap = false;
+    const back = tmp2.set(...noseDir(this.camYaw, L.balloon ? 0 : this.camPitch * 0.55));
+    const want = c.position.copy(f.pos).addScaledVector(back, -L.camDist);
     want.y += L.camHeight;
     want.y = Math.max(want.y, this.world.groundY(want.x, want.z) + 1.2);
-    if (this.camSnap) c.position.copy(want);
-    else c.position.lerp(want, 1 - Math.exp(-dt * 5));
-    this.camSnap = false;
-    const look = f.pos.clone().addScaledVector(new THREE.Vector3(...noseDir(f.yaw, L.balloon ? f.aim * 0.5 : f.pitch)), 30);
+    const look = tmp.copy(f.pos).addScaledVector(tmp2.set(...noseDir(this.camYaw, this.camPitch)), 30);
     // Look over the plane rather than at it, so it sits low in the frame and the gunsight
     // (120 m ahead) floats above the pilot's head instead of covering it.
     look.y += L.camHeight * (L.balloon ? 0.9 : 1.15);
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 1.8);
-      c.position.add(tmp.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake * 0.6));
+      c.position.add(tmp2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(this.shake * 0.6));
     }
     // A touch of the plane's bank in the horizon.
-    c.up.set(-Math.cos(f.yaw) * Math.sin(f.roll) * 0.25, 1, Math.sin(f.yaw) * Math.sin(f.roll) * 0.25).normalize();
+    c.up.set(-Math.cos(this.camYaw) * Math.sin(this.camRoll) * 0.25, 1, Math.sin(this.camYaw) * Math.sin(this.camRoll) * 0.25).normalize();
     c.lookAt(look);
     const portrait = c.aspect < 1;
     const fov = (portrait ? 72 : 60) + Math.min(1, f.speed / 60) * 14;
     if (Math.abs(c.fov - fov) > 0.05) {
-      c.fov = THREE.MathUtils.lerp(c.fov, fov, 1 - Math.exp(-dt * 3));
+      c.fov = damp(c.fov, fov, 3, dt);
       c.updateProjectionMatrix();
     }
   }
@@ -666,12 +804,13 @@ export class AirCombat {
     const kmh = Math.round((f.speed * 3.6) / 5) * 5;
     const alt = Math.max(0, Math.round((f.pos.y - this.world.groundY(f.pos.x, f.pos.z)) / 5) * 5);
     const hint = isTouchDevice ? at('hintTouch') : f.look.balloon ? at('hintBalloon') : at('hintDesk');
-    const key = `${f.def.id}|${hp}|${kmh}|${alt}|${this.kills}|${this.balloons.popped}|${f.online}`;
+    const key = `${f.def.id}|${hp}|${kmh}|${alt}|${this.kills}|${this.balloons.popped}|${f.online}|${wallet.tokens}`;
     if (key === this.barKey) return;
     this.barKey = key;
     const pct = (hp / f.def.hp) * 100;
     const lvl = pct > 50 ? 'ok' : pct > 25 ? 'mid' : 'low';
-    const extra = f.online ? `<span class="fb-kos">💥 ${this.kills}</span>` : `<span class="fb-practice">${at('practice')}</span><span class="fb-kos">🎁 ${this.balloons.popped}</span>`;
+    const tok = f.online && wallet.tokens !== null ? `<span class="fb-tok">🪙 ${wallet.tokens}</span>` : '';
+    const extra = f.online ? `<span class="fb-kos">💥 ${this.kills}</span>${tok}` : `<span class="fb-practice">${at('practice')}</span><span class="fb-kos">🎁 ${this.balloons.popped}</span>`;
     this.hud.setGameBar(`<span class="fb-w">${f.look.emoji} ${esc(planeName(f.def.id))}</span>
       <span class="fb-hp ${lvl}"><i style="width:${pct}%"></i><b>${at('hull')} ${hp}</b></span>
       <span class="fa-num">🧭 ${at('kmh', { n: kmh })}</span><span class="fa-num">⛰️ ${at('metres', { n: alt })}</span>${extra}

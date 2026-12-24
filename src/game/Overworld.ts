@@ -116,7 +116,7 @@ export class Overworld implements OverworldContract {
     });
     await this.combat.load();
     this.world.scene.add(this.combat.group);
-    this.air = new AirCombat(this.world, this.player, this.hud, this.fight, this.cam, { touch: this.touch, signedIn: () => !!api.user, effects: this.effects });
+    this.air = new AirCombat(this.world, this.player, this.hud, this.fight, this.cam, { touch: this.touch, signedIn: () => !!api.user, openShop: () => this.openProfile('shop'), effects: this.effects });
     await this.air.load();
     this.world.scene.add(this.air.group);
     this.fight.blockThrow = () => this.combat.inArena || this.air.flying;
@@ -238,7 +238,8 @@ export class Overworld implements OverworldContract {
     // The clock only runs while you're out in the village (not on the title, in menus or mini-games).
     if (!this.paused) this.dayTime = (this.dayTime + dt / DAY_LENGTH) % 1;
     this.world.setTime(gameState.data.settings.dayNight ? this.dayTime : 0.5);
-    this.world.update(dt, this.player.position, time);
+    // Shadows and the nearby lamps follow the plane while flying, not the pilot left on the apron.
+    this.world.update(dt, flying ? this.air.mapPosition : this.player.position, time);
     this.player.syncObject();
     if (!this.paused) this.villagers.update(dt, this.player.position);
     if (!flying) this.cam.update(

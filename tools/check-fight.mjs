@@ -28,6 +28,7 @@ for (const a of client.ARENAS) {
 same('planes', serverAir.PLANES, clientAir.PLANES);
 same('airfield', serverAir.AIRFIELD, clientAir.AIRFIELD);
 same('air numbers', [serverAir.CEILING, serverAir.SKY_EDGE, serverAir.DOWN_TIME], [clientAir.CEILING, clientAir.SKY_EDGE, clientAir.DOWN_TIME]);
+same('flight cost', serverAir.FLY_COST, clientAir.FLY_COST);
 for (const p of clientAir.PLANES) if (!clientAir.LOOKS[p.id]) (console.log(`no look (model, seat, guns) for plane ${p.id}`), problems++);
 const af = clientAir.AIRFIELD;
 if (!world.flats.some((f) => Math.hypot(f.x - af.x, f.z - af.z) < 1 && f.r >= af.r)) (console.log(`the apron needs a level ground circle of radius ≥ ${af.r}`), problems++);

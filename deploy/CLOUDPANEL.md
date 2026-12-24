@@ -117,7 +117,7 @@ If `/ws` doesn't connect (players never appear), check that the vhost is the one
 
 ## 6. Token payments with PayPal
 
-Fights in the Boxing Ring and the Sword Arena cost tokens. Players buy packs with PayPal (a PayPal account, or a debit or credit card): **$0.99 = 10, $1.99 = 22, $4.99 = 60 tokens**. Until PayPal is set up, the shop says "coming soon" and everyone fights with their 3 free tokens.
+Fights in the Boxing Ring and the Sword Arena, and flights from the airfield, cost tokens. Players buy packs with PayPal (a PayPal account, or a debit or credit card): **$0.99 = 10, $1.99 = 22, $4.99 = 60 tokens**. Until PayPal is set up, the shop says "coming soon" and everyone plays with their free tokens (10 for a new account).
 
 ### 6.1 Sandbox (testing, no real money)
 1. Sign in at **https://developer.paypal.com** with your PayPal account (a **Business** account is needed to receive money when you go live).

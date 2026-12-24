@@ -8,6 +8,7 @@ import type { PayHere } from './payhere.ts';
 import type { PayPal } from './paypal.ts';
 import { PACKS, getPack, type PackId, type Tokens } from './tokens.ts';
 import { FIGHT_COST, LIVES, PREMIUM_EXTRA, WEAPONS } from './arena.ts';
+import { FLY_COST } from './air.ts';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 const password = z.string().min(8, 'Passwords need at least 8 characters.').max(200);
@@ -121,6 +122,7 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, auth: Auth, pr
   const price = () => ({
     packs: PACKS,
     fightCost: FIGHT_COST,
+    flyCost: FLY_COST,
     premiumExtra: PREMIUM_EXTRA,
     lives: LIVES,
     premium: WEAPONS.filter((w) => w.premium).map((w) => w.id),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { AIRFIELD, DOWN_TIME, PLANES, getPlane, noseDir, shotHits } from '../src/air.ts';
+import { AIRFIELD, DOWN_TIME, FLY_COST, PLANES, getPlane, noseDir, shotHits } from '../src/air.ts';
+import { SIGNUP_TOKENS } from '../src/tokens.ts';
 import { connectPlayer, startServer } from './helpers.ts';
 
 let s: Awaited<ReturnType<typeof startServer>>;
@@ -67,6 +68,36 @@ test('boarding only on the apron, and a pilot can fly fast and high', async () =
   // Climbing out.
   a.send({ t: 'fly', p: null });
   await a.wait((m) => m.t === 'pilot' && m.id === a.id && m.p === null);
+  a.ws.close();
+});
+
+test('taking off costs a token; with none left the player stays on foot', async () => {
+  const balance = async (id: number) => Number(((await s.pool.query('SELECT tokens FROM users WHERE id = ?', [id])) as any)[0][0].tokens);
+  const a = await player('tia');
+  const welcome = await a.wait((m) => m.t === 'welcome');
+  assert.equal(welcome.air.cost, FLY_COST, 'the client is told what a flight costs');
+  assert.equal(await balance(a.id), SIGNUP_TOKENS, 'a new account starts with the free tokens');
+  await pos(a, AIRFIELD.x, 0, AIRFIELD.z);
+  a.send({ t: 'fly', p: 'hawk' });
+  await a.wait((m) => m.t === 'pilot' && m.id === a.id && m.p === 'hawk');
+  assert.equal((await a.wait((m) => m.t === 'tokens')).n, SIGNUP_TOKENS - FLY_COST);
+  const ledger = ((await s.pool.query("SELECT delta, reason, ref FROM token_ledger WHERE user_id = ? ORDER BY id DESC LIMIT 1", [a.id])) as any)[0][0];
+  assert.deepEqual([ledger.delta, ledger.reason, ledger.ref], [-FLY_COST, 'flight', 'hawk']);
+  // Asking again while already flying is ignored: no second charge.
+  a.send({ t: 'fly', p: 'robin' });
+  await wait(150);
+  assert.equal(await balance(a.id), SIGNUP_TOKENS - FLY_COST, 'no second charge');
+  a.send({ t: 'fly', p: null });
+  await a.wait((m) => m.t === 'pilot' && m.id === a.id && m.p === null);
+
+  await s.pool.query('UPDATE users SET tokens = 0 WHERE id = ?', [a.id]);
+  const pilots = a.msgs.filter((m) => m.t === 'pilot' && m.p).length;
+  await pos(a, AIRFIELD.x, 0, AIRFIELD.z);
+  a.send({ t: 'fly', p: 'robin' });
+  const err = await a.wait((m) => m.t === 'fly_err');
+  assert.deepEqual([err.code, err.need, err.have], ['no_tokens', FLY_COST, 0]);
+  await wait(150);
+  assert.equal(a.msgs.filter((m) => m.t === 'pilot' && m.p).length, pilots, 'not let on board');
   a.ws.close();
 });
 
